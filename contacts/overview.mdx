@@ -1,0 +1,185 @@
+---
+title: "Contacts"
+description: "Use the Android Contact Picker to let users select contacts without requiring the READ_CONTACTS permission, then query the returned session URI for contact data."
+keywords: ["contacts", "contact picker", "contactspickersessioncontract", "contentresolver", "phone", "email"]
+---
+
+The Contact Picker API lets users select contacts from their address book and hand back only the data your app requests — no `READ_CONTACTS` permission required. Your app receives a session URI that you query through the `ContentResolver` to retrieve names, phone numbers, and email addresses.
+
+## Launching the picker
+
+Register an `ActivityResultLauncher` using `StartActivityForResult` to receive the picker's result:
+
+```kotlin
+val pickContact = rememberLauncherForActivityResult(StartActivityForResult()) {
+    if (it.resultCode == Activity.RESULT_OK) {
+        val resultUri = it.data?.data ?: return@rememberLauncherForActivityResult
+
+        // Process the result URI in a background thread to fetch all selected contacts
+        coroutine.launch {
+            contacts = processContactPickerResultUri(resultUri, context)
+        }
+    }
+}
+```
+
+### Single contact selection
+
+Request specific data fields (here, email and phone) then launch the picker:
+
+```kotlin
+// Define the specific contact data fields you need
+val requestedFields = arrayListOf(
+    Email.CONTENT_ITEM_TYPE,
+    Phone.CONTENT_ITEM_TYPE,
+)
+
+// Set up the intent for the Contact Picker
+val pickContactIntent = Intent(ACTION_PICK_CONTACTS).apply {
+    putStringArrayListExtra(
+        EXTRA_PICK_CONTACTS_REQUESTED_DATA_FIELDS,
+        requestedFields
+    )
+}
+
+// Launch the picker
+pickContact.launch(pickContactIntent)
+```
+
+### Multiple contact selection
+
+Add `EXTRA_ALLOW_MULTIPLE` and set a maximum with `EXTRA_PICK_CONTACTS_SELECTION_LIMIT`. Set `EXTRA_PICK_CONTACTS_MATCH_ALL_DATA_FIELDS` to `false` to include contacts that have at least one of the requested fields (not necessarily all):
+
+```kotlin
+val requestedFields = arrayListOf(
+    Email.CONTENT_ITEM_TYPE,
+    Phone.CONTENT_ITEM_TYPE,
+)
+
+val pickContactIntent = Intent(ACTION_PICK_CONTACTS).apply {
+    // Enable multi-select
+    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+    // Set limit of selectable contacts
+    putExtra(EXTRA_PICK_CONTACTS_SELECTION_LIMIT, 5)
+    // Define the specific contact data fields you need
+    putStringArrayListExtra(
+        EXTRA_PICK_CONTACTS_REQUESTED_DATA_FIELDS,
+        requestedFields
+    )
+    // Enable this option to only filter contacts that have all the requested data fields
+    putExtra(EXTRA_PICK_CONTACTS_MATCH_ALL_DATA_FIELDS, false)
+}
+
+pickContact.launch(pickContactIntent)
+```
+
+### Item-level selection (single field type)
+
+When you request only one data type (e.g. `Phone.CONTENT_ITEM_TYPE`), the picker UI lets the user choose a specific phone number or email address rather than the whole contact:
+
+```kotlin
+val pickContactIntent = Intent(ACTION_PICK_CONTACTS).apply {
+    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+    putStringArrayListExtra(
+        EXTRA_PICK_CONTACTS_REQUESTED_DATA_FIELDS,
+        arrayListOf(Phone.CONTENT_ITEM_TYPE)
+    )
+}
+
+pickContact.launch(pickContactIntent)
+```
+
+<Note>
+Wrap the `launch` call in a `try/catch` for `ActivityNotFoundException`. The Contact Picker is not available on all Android versions.
+</Note>
+
+## Processing the result URI
+
+The picker returns a session URI. Query it with the `ContentResolver` to extract contact details. Because the session URI does not support custom selection arguments, you query it directly and aggregate rows by `LOOKUP_KEY`.
+
+```kotlin
+data class Contact(
+    val lookupKey: String,
+    val name: String,
+    val emails: List<String>,
+    val phones: List<String>
+)
+
+private suspend fun processContactPickerResultUri(
+    sessionUri: Uri,
+    context: Context
+): List<Contact> = withContext(Dispatchers.IO) {
+    // Define the columns we want to retrieve from the ContactPicker ContentProvider
+    val projection = arrayOf(
+        ContactsContract.Contacts.LOOKUP_KEY,
+        ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+        ContactsContract.Data.MIMETYPE, // Type of data (e.g., email or phone)
+        ContactsContract.Data.DATA1,    // The actual data (phone number / email string)
+    )
+
+    // Use LOOKUP_KEY as a unique ID to aggregate all contact info for the same person
+    val contactsMap = mutableMapOf<String, Contact>()
+
+    // The Contact Picker session URI doesn't support custom selection & selectionArgs.
+    // Query the URI directly to get the results chosen by the user.
+    context.contentResolver.query(sessionUri, projection, null, null, null)?.use { cursor ->
+        val lookupKeyIdx = cursor.getColumnIndex(ContactsContract.Contacts.LOOKUP_KEY)
+        val mimeTypeIdx = cursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
+        val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+        val data1Idx = cursor.getColumnIndex(ContactsContract.Data.DATA1)
+
+        while (cursor.moveToNext()) {
+            val lookupKey = cursor.getString(lookupKeyIdx)
+            val mimeType = cursor.getString(mimeTypeIdx)
+            val name = cursor.getString(nameIdx) ?: ""
+            val data1 = cursor.getString(data1Idx) ?: ""
+
+            val email = if (mimeType == Email.CONTENT_ITEM_TYPE) data1 else null
+            val phone = if (mimeType == Phone.CONTENT_ITEM_TYPE) data1 else null
+
+            val existingContact = contactsMap[lookupKey]
+            if (existingContact != null) {
+                contactsMap[lookupKey] = existingContact.copy(
+                    emails = if (email != null) existingContact.emails + email else existingContact.emails,
+                    phones = if (phone != null) existingContact.phones + phone else existingContact.phones
+                )
+            } else {
+                contactsMap[lookupKey] = Contact(
+                    lookupKey = lookupKey,
+                    name = name,
+                    emails = if (email != null) listOf(email) else emptyList(),
+                    phones = if (phone != null) listOf(phone) else emptyList()
+                )
+            }
+        }
+    }
+
+    return@withContext contactsMap.values.toList()
+}
+```
+
+<Tip>
+Run `processContactPickerResultUri` on a background dispatcher (here `Dispatchers.IO`) — cursor iteration over a `ContentResolver` query blocks the calling thread.
+</Tip>
+
+## Displaying results
+
+Iterate over the returned `List<Contact>` and display each contact's aggregated data:
+
+```kotlin
+LazyColumn(Modifier.padding(innerPadding)) {
+    items(contacts) { contact ->
+        ListItem(
+            headlineContent = { Text(contact.name) },
+            supportingContent = {
+                Column {
+                    if (contact.emails.isNotEmpty())
+                        Text("Emails: ${contact.emails.joinToString(", ")}")
+                    if (contact.phones.isNotEmpty())
+                        Text("Phones: ${contact.phones.joinToString(", ")}")
+                }
+            },
+        )
+    }
+}
+```

@@ -1,0 +1,297 @@
+---
+title: "Adaptive layouts"
+description: "NavigationSuiteScaffold, ListDetailPaneScaffold, SupportingPaneScaffold, and window size class patterns for large and foldable screens."
+keywords: ["compose", "adaptive", "window size class", "list detail pane", "navigation suite", "foldable"]
+---
+
+Adaptive layouts respond to the available window size to provide the best experience across phones, tablets, and foldables. The `material3-adaptive` libraries provide high-level scaffolds that handle the transitions automatically.
+
+<Info>
+  Return to the [Jetpack Compose snippets overview](/compose/overview) for links to all other topic pages.
+</Info>
+
+## NavigationSuiteScaffold
+
+`NavigationSuiteScaffold` automatically switches between a bottom navigation bar, a navigation rail, and a navigation drawer based on the current window size class.
+
+### Defining destinations
+
+```kotlin
+enum class AppDestinations(
+    @StringRes val label: Int,
+    val icon: ImageVector,
+    @StringRes val contentDescription: Int
+) {
+    HOME(R.string.home, Icons.Default.Home, R.string.home),
+    FAVORITES(R.string.favorites, Icons.Default.Favorite, R.string.favorites),
+    SHOPPING(R.string.shopping, Icons.Default.ShoppingCart, R.string.shopping),
+    PROFILE(R.string.profile, Icons.Default.AccountBox, R.string.profile),
+}
+```
+
+### Basic setup
+
+```kotlin
+var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.HOME) }
+
+NavigationSuiteScaffold(
+    navigationSuiteItems = {
+        AppDestinations.entries.forEach {
+            item(
+                icon = {
+                    Icon(
+                        it.icon,
+                        contentDescription = stringResource(it.contentDescription)
+                    )
+                },
+                label = { Text(stringResource(it.label)) },
+                selected = it == currentDestination,
+                onClick = { currentDestination = it }
+            )
+        }
+    }
+) {
+    // Destination content.
+    when (currentDestination) {
+        AppDestinations.HOME -> HomeDestination()
+        AppDestinations.FAVORITES -> FavoritesDestination()
+        AppDestinations.SHOPPING -> ShoppingDestination()
+        AppDestinations.PROFILE -> ProfileDestination()
+    }
+}
+```
+
+### Customizing colors
+
+```kotlin
+// Container and content color
+NavigationSuiteScaffold(
+    navigationSuiteItems = { /* ... */ },
+    containerColor = MaterialTheme.colorScheme.primary,
+    contentColor = MaterialTheme.colorScheme.onPrimary,
+) {
+    // Content...
+}
+
+// Per-suite component colors
+NavigationSuiteScaffold(
+    navigationSuiteItems = { /* ... */ },
+    navigationSuiteColors = NavigationSuiteDefaults.colors(
+        navigationBarContainerColor = Color.Transparent,
+    )
+) {
+    // Content...
+}
+
+// Per-item colors
+val myNavigationSuiteItemColors = NavigationSuiteDefaults.itemColors(
+    navigationBarItemColors = NavigationBarItemDefaults.colors(
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+    ),
+)
+
+NavigationSuiteScaffold(
+    navigationSuiteItems = {
+        AppDestinations.entries.forEach {
+            item(
+                icon = {
+                    Icon(
+                        it.icon,
+                        contentDescription = stringResource(it.contentDescription)
+                    )
+                },
+                label = { Text(stringResource(it.label)) },
+                selected = it == currentDestination,
+                onClick = { currentDestination = it },
+                colors = myNavigationSuiteItemColors,
+            )
+        }
+    },
+) {
+    // Content...
+}
+```
+
+### Custom layout type
+
+Override the automatic layout selection to force a specific navigation type based on your own breakpoint logic.
+
+```kotlin
+val adaptiveInfo = currentWindowAdaptiveInfo()
+val customNavSuiteType = with(adaptiveInfo) {
+    if (windowSizeClass.isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)) {
+        NavigationSuiteType.NavigationDrawer
+    } else {
+        NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
+    }
+}
+
+NavigationSuiteScaffold(
+    navigationSuiteItems = { /* ... */ },
+    layoutType = customNavSuiteType,
+) {
+    // Content...
+}
+```
+
+## ListDetailPaneScaffold
+
+`ListDetailPaneScaffold` (and its navigation-aware wrapper `NavigableListDetailPaneScaffold`) shows a list and a detail pane side by side on wide screens, and stacks them on narrow screens.
+
+### Defining a parcelable item
+
+```kotlin
+@Parcelize
+class MyItem(val id: Int) : Parcelable
+```
+
+### Full example
+
+```kotlin
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun SampleNavigableListDetailPaneScaffoldFull() {
+    val scaffoldNavigator = rememberListDetailPaneScaffoldNavigator<MyItem>()
+    val scope = rememberCoroutineScope()
+    val backNavigationBehavior = BackNavigationBehavior.PopUntilScaffoldValueChange
+
+    NavigableListDetailPaneScaffold(
+        navigator = scaffoldNavigator,
+        listPane = {
+            AnimatedPane {
+                MyList(
+                    onItemClick = { item ->
+                        // Navigate to the detail pane with the passed item
+                        scope.launch {
+                            scaffoldNavigator.navigateTo(
+                                ListDetailPaneScaffoldRole.Detail,
+                                item
+                            )
+                        }
+                    },
+                )
+            }
+        },
+        detailPane = {
+            AnimatedPane {
+                // Show the detail pane content if selected item is available
+                scaffoldNavigator.currentDestination?.contentKey?.let {
+                    Column {
+                        // Allow users to dismiss the detail pane when expanded.
+                        if (scaffoldNavigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] ==
+                            PaneAdaptedValue.Expanded
+                        ) {
+                            IconButton(
+                                modifier = Modifier.align(Alignment.End).padding(16.dp),
+                                onClick = {
+                                    scope.launch {
+                                        scaffoldNavigator.navigateBack(backNavigationBehavior)
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close")
+                            }
+                        }
+                        MyDetails(it)
+                    }
+                }
+            }
+        },
+    )
+}
+```
+
+### With predictive back
+
+Use `ThreePaneScaffoldPredictiveBackHandler` to support the system predictive back gesture with custom scaffold directives.
+
+```kotlin
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun SampleListDetailPaneScaffoldWithPredictiveBackFull() {
+    val scaffoldNavigator = rememberListDetailPaneScaffoldNavigator<MyItem>()
+    val customScaffoldDirective = customPaneScaffoldDirective(currentWindowAdaptiveInfo())
+    val scope = rememberCoroutineScope()
+    val backNavigationBehavior = BackNavigationBehavior.PopUntilScaffoldValueChange
+
+    ThreePaneScaffoldPredictiveBackHandler(
+        navigator = scaffoldNavigator,
+        backBehavior = BackNavigationBehavior.PopUntilContentChange
+    )
+
+    ListDetailPaneScaffold(
+        directive = customScaffoldDirective,
+        scaffoldState = scaffoldNavigator.scaffoldState,
+        listPane = { /* ... */ },
+        detailPane = { /* ... */ },
+    )
+}
+
+fun customPaneScaffoldDirective(
+    currentWindowAdaptiveInfo: WindowAdaptiveInfo
+): PaneScaffoldDirective {
+    val horizontalPartitions = when {
+        currentWindowAdaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(
+            WIDTH_DP_EXPANDED_LOWER_BOUND
+        ) -> 3
+        currentWindowAdaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(
+            WIDTH_DP_MEDIUM_LOWER_BOUND
+        ) -> 2
+        else -> 1
+    }
+
+    return PaneScaffoldDirective(
+        maxHorizontalPartitions = horizontalPartitions,
+        horizontalPartitionSpacerSize = 16.dp,
+        maxVerticalPartitions = 1,
+        verticalPartitionSpacerSize = 8.dp,
+        defaultPanePreferredWidth = 320.dp,
+        excludedBounds = emptyList()
+    )
+}
+```
+
+## SupportingPaneScaffold
+
+Use `SupportingPaneScaffold` when you have primary content and supplementary content that should appear side by side on wide screens.
+
+```kotlin
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun MySupportingPaneScaffold() {
+    val navigator = rememberSupportingPaneScaffoldNavigator()
+    SupportingPaneScaffold(
+        directive = navigator.scaffoldDirective,
+        value = navigator.scaffoldValue,
+        mainPane = {
+            // Main pane for the primary content
+        },
+        supportingPane = {
+            // Supporting pane for supplementary content
+        }
+    )
+}
+```
+
+## Adaptive grid feed
+
+`GridCells.Adaptive` automatically adjusts the column count so each column is at least `minSize` wide — no manual breakpoint handling needed.
+
+```kotlin
+@Composable
+fun MyFeed(names: List<String>) {
+    LazyVerticalGrid(
+        // GridCells.Adaptive automatically adapts column count based on available width
+        columns = GridCells.Adaptive(minSize = 180.dp),
+    ) {
+        items(names) { name ->
+            Text(name)
+        }
+    }
+}
+```
+
+<Note>
+  The `material3-adaptive` and `material3-adaptive-navigation-suite` libraries require separate Gradle dependencies. Add `androidx.compose.material3.adaptive:adaptive`, `adaptive-layout`, and `adaptive-navigation` to your `build.gradle`.
+</Note>

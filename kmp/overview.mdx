@@ -1,0 +1,176 @@
+---
+title: "Kotlin Multiplatform"
+description: "Share Kotlin code between Android and iOS using Kotlin Multiplatform (KMP), with platform-specific implementations where needed."
+keywords: ["kotlin multiplatform", "kmp", "ios", "android", "shared code", "viewmodel"]
+---
+
+Kotlin Multiplatform (KMP) lets you write shared business logic in Kotlin and deploy it to both Android and iOS while keeping platform-specific code in separate source sets. This page covers how the KMP module in this project is structured and shows how to share `ViewModel` logic across platforms.
+
+## Module structure
+
+The shared library lives in the `kmp/shared` module and is compiled into three targets:
+
+| Source set | Target |
+|---|---|
+| `commonMain` | All platforms |
+| `androidMain` | Android library |
+| `iosMain` | iOS (iosX64, iosArm64, iosSimulatorArm64) |
+
+The `build.gradle.kts` for the shared module declares all three iOS targets and exports the compiled binary as an XCFramework named `KmpKit`:
+
+```kotlin
+listOf(
+    iosX64(),
+    iosArm64(),
+    iosSimulatorArm64(),
+).forEach {
+    it.binaries.framework {
+        export(libs.androidx.lifecycle.viewmodel)
+        baseName = "KmpKit"
+    }
+}
+```
+
+<Note>
+The `androidx.lifecycle.viewmodel` artifact is exported from the framework so that Swift code can reference `ViewModel` types directly.
+</Note>
+
+## Shared ViewModel in commonMain
+
+You define your `ViewModel` once in `commonMain` and it is available on both Android and iOS. The factory pattern lets each platform inject dependencies at construction time.
+
+```kotlin
+// commonMain/MainViewModel.kt
+
+class MainViewModel(
+    private val repository: DataRepository,
+) : ViewModel() { /* some logic */ }
+
+// ViewModelFactory that retrieves the data repository for your app.
+val mainViewModelFactory = viewModelFactory {
+    initializer {
+        MainViewModel(repository = getDataRepository())
+    }
+}
+
+fun getDataRepository(): DataRepository = DataRepository()
+```
+
+## Platform-specific usage
+
+<Tabs>
+  <Tab title="Android">
+    On Android, you consume the shared `ViewModel` inside a Jetpack Compose screen using `viewModel()` with the shared factory:
+
+    ```kotlin
+    // androidApp/ui/MainScreen.kt
+
+    @Composable
+    fun MainScreen(
+        viewModel: MainViewModel = viewModel(
+            factory = mainViewModelFactory,
+        ),
+    ) {
+        // observe the viewModel state
+    }
+    ```
+
+    The Android app module depends on the shared module via:
+
+    ```kotlin
+    implementation(project(":kmp:shared"))
+    ```
+  </Tab>
+  <Tab title="iOS">
+    On iOS, the shared `ViewModel` is retrieved through a helper class that wraps `ViewModelStore`. Because Swift–Kotlin generics interop does not preserve the generic type parameter, a `resolveViewModel` extension on `ViewModelStore` is defined in `iosMain` to recover the correct `KClass` at runtime.
+
+    **`iosMain` — resolver helper (Kotlin)**
+
+    ```kotlin
+    // iosMain/ViewModelResolver.ios.kt
+
+    @BetaInteropApi
+    @Throws(IllegalArgumentException::class)
+    fun ViewModelStore.resolveViewModel(
+        modelClass: ObjCClass,
+        factory: ViewModelProvider.Factory,
+        key: String?,
+        extras: CreationExtras? = null,
+    ): ViewModel {
+        @Suppress("UNCHECKED_CAST")
+        val vmClass = getOriginalKotlinClass(modelClass) as? KClass<ViewModel>
+        require(vmClass != null) { "The modelClass parameter must be a ViewModel type." }
+
+        val provider = ViewModelProvider.Companion.create(this, factory, extras ?: CreationExtras.Empty)
+        return key?.let { provider[key, vmClass] } ?: provider[vmClass]
+    }
+    ```
+
+    **`IosViewModelStoreOwner.swift` — Swift wrapper**
+
+    ```swift
+    // iosApp/IosViewModelStoreOwner.swift
+
+    class IosViewModelStoreOwner: ObservableObject, ViewModelStoreOwner {
+
+        let viewModelStore = ViewModelStore()
+
+        /// This function allows retrieving the androidx ViewModel from the store.
+        /// It uses the utility function to pass the generic type T to shared code
+        func viewModel<T: ViewModel>(
+            key: String? = nil,
+            factory: ViewModelProviderFactory,
+            extras: CreationExtras? = nil
+        ) -> T {
+            do {
+                return try viewModelStore.resolveViewModel(
+                    modelClass: T.self,
+                    factory: factory,
+                    key: key,
+                    extras: extras
+                ) as! T
+            } catch {
+                fatalError("Failed to create ViewModel of type \(T.self)")
+            }
+        }
+
+        /// This is called when this class is used as a `@StateObject`
+        deinit {
+            viewModelStore.clear()
+        }
+    }
+    ```
+
+    **`ContentView.swift` — SwiftUI view**
+
+    ```swift
+    // iosApp/ContentView.swift
+
+    struct ContentView: View {
+
+        /// Use the store owner as a StateObject to allow retrieving ViewModels
+        /// and scoping it to this screen.
+        @StateObject private var viewModelStoreOwner = IosViewModelStoreOwner()
+
+        var body: some View {
+            /// Retrieves the `MainViewModel` instance using the `viewModelStoreOwner`.
+            let mainViewModel: MainViewModel = viewModelStoreOwner.viewModel(
+                factory: MainViewModelKt.mainViewModelFactory
+            )
+            // ... the rest of the SwiftUI code
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## How it fits together
+
+1. `commonMain` — define `MainViewModel` and `mainViewModelFactory` once.
+2. `iosMain` — add the `resolveViewModel` extension so Swift can call it with a generic type.
+3. Android app — use `viewModel(factory = mainViewModelFactory)` in Compose.
+4. iOS app — instantiate `IosViewModelStoreOwner` as a `@StateObject` and call `.viewModel(factory:)`.
+
+<Tip>
+Scope the `IosViewModelStoreOwner` to the SwiftUI view that owns the screen. Because it is a `@StateObject`, SwiftUI keeps it alive for the lifetime of that view and automatically calls `deinit` (which clears the `ViewModelStore`) when the view is removed.
+</Tip>

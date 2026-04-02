@@ -1,0 +1,113 @@
+{
+  "projectType": "general",
+  "projectName": "Android Snippets",
+  "projectDescription": "A collection of working Android code snippets in Kotlin (and Java) that back the official developer.android.com documentation, covering Jetpack Compose, Wear OS, TV, XR, data storage, connectivity, and more.",
+  "theme": "palm",
+  "primaryColor": "#48a84e",
+  "lightColor": "#1c8620",
+  "darkColor": "#0a0d0b",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Overview",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "contributing"
+            ]
+          },
+          {
+            "group": "Project Structure",
+            "pages": [
+              "structure/modules",
+              "structure/build-setup"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Snippets",
+        "groups": [
+          {
+            "group": "Jetpack Compose",
+            "pages": [
+              "compose/overview",
+              "compose/components",
+              "compose/layouts",
+              "compose/animations",
+              "compose/state",
+              "compose/navigation",
+              "compose/adaptive-layouts",
+              "compose/interop"
+            ]
+          },
+          {
+            "group": "Android Platform",
+            "pages": [
+              "platform/kotlin-coroutines",
+              "platform/datastore",
+              "platform/bluetooth-le",
+              "platform/identity",
+              "platform/background-work",
+              "platform/location"
+            ]
+          },
+          {
+            "group": "Wearables & TV",
+            "pages": [
+              "wearables/wear-os",
+              "wearables/watch-face",
+              "wearables/tv"
+            ]
+          },
+          {
+            "group": "Kotlin Multiplatform & XR",
+            "pages": [
+              "kmp/overview",
+              "xr/overview"
+            ]
+          },
+          {
+            "group": "Billing & Contacts",
+            "pages": [
+              "play-billing/overview",
+              "contacts/overview"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Jetpack Compose UI snippets covering components, layouts, animations, state, navigation, and adaptive layouts",
+    "Wear OS snippets for complications, data layer, dynamic expressions, hardware buttons, and health",
+    "Android XR snippets for ARCore, Jetpack SceneCore, and spatial UI",
+    "Kotlin Multiplatform (KMP) snippets with shared Android and iOS targets",
+    "DataStore snippets for Preferences, Proto, and multi-process scenarios",
+    "Bluetooth LE connectivity snippets",
+    "Identity & Credential Manager snippets",
+    "Play Billing Library integration snippets",
+    "Coroutines testing patterns",
+    "Background work, location, and AI on-device snippets"
+  ],
+  "publicApiSurface": [
+    ":compose:snippets — Jetpack Compose UI snippet module",
+    ":bluetoothle — Bluetooth Low Energy snippet module",
+    ":datastore — DataStore (Preferences, Proto, multi-process) snippet module",
+    ":identity:credentialmanager — Credential Manager snippet module",
+    ":kmp:shared + :kmp:androidApp — Kotlin Multiplatform snippet module",
+    ":xr — Android XR (ARCore, SceneCore) snippet module",
+    ":wear — Wear OS snippet module",
+    ":watchface — Watch Face snippet module",
+    ":watchfacepush:validator — Watch Face Push validator module",
+    ":tv — Android TV / Compose for TV snippet module",
+    ":playbilling — Play Billing Library snippet module",
+    ":contacts — Contacts snippet module",
+    ":views — Views / Widgets snippet module",
+    ":misc — Miscellaneous platform snippets (AI, background work, location, navigation, profiling)",
+    ":kotlin — Kotlin coroutines testing snippet module"
+  ]
+}

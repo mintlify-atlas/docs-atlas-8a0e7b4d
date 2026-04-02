@@ -1,0 +1,156 @@
+---
+title: "Location"
+description: "Request location permissions and retrieve the user's location on Android."
+keywords: ["location", "permissions", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "Fused Location Provider"]
+---
+
+Accessing the user's location requires explicit permission. Android distinguishes between precise location (`ACCESS_FINE_LOCATION`) and approximate location (`ACCESS_COARSE_LOCATION`). You should request only the level of precision your app actually needs.
+
+## Location permissions
+
+### Declare permissions in the manifest
+
+Add the appropriate permission declarations to `AndroidManifest.xml`:
+
+```xml
+<!-- Precise GPS-level location -->
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+<!-- Approximate city-block level location -->
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+```
+
+For background location access (Android 10+), you also need:
+
+```xml
+<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+```
+
+<Warning>
+  Request `ACCESS_BACKGROUND_LOCATION` separately, only after the user has already granted foreground location. Requesting it at the same time as foreground location is rejected by the system on Android 11+.
+</Warning>
+
+### Request permissions at runtime
+
+Use `ActivityResultContracts.RequestMultiplePermissions` to request both fine and coarse location in a single call. The result callback tells you which permissions were granted:
+
+<Tabs>
+  <Tab title="Kotlin">
+    ```kotlin
+    @RequiresApi(Build.VERSION_CODES.N)
+    fun requestPermissions() {
+        val locationPermissionRequest = registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { permissions ->
+            when {
+                permissions.getOrDefault(Manifest.permission.ACCESS_FINE_LOCATION, false) -> {
+                    // Precise location access granted.
+                }
+                permissions.getOrDefault(Manifest.permission.ACCESS_COARSE_LOCATION, false) -> {
+                    // Only approximate location access granted.
+                }
+                else -> {
+                    // No location access granted.
+                }
+            }
+        }
+
+        // Before you perform the actual permission request, check whether your app
+        // already has the permissions, and whether your app needs to show a permission
+        // rationale dialog. For more details, see Request permissions:
+        // https://developer.android.com/training/permissions/requesting#request-permission
+        locationPermissionRequest.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+        )
+    }
+    ```
+  </Tab>
+  <Tab title="Java">
+    ```java
+    private void requestPermissions() {
+        ActivityResultLauncher<String[]> locationPermissionRequest =
+                registerForActivityResult(new ActivityResultContracts
+                                .RequestMultiplePermissions(), result -> {
+
+                    Boolean fineLocationGranted = null;
+                    Boolean coarseLocationGranted = null;
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        fineLocationGranted = result.getOrDefault(
+                                Manifest.permission.ACCESS_FINE_LOCATION, false);
+                        coarseLocationGranted = result.getOrDefault(
+                                Manifest.permission.ACCESS_COARSE_LOCATION, false);
+                    }
+
+                    if (fineLocationGranted != null && fineLocationGranted) {
+                        // Precise location access granted.
+                    } else if (coarseLocationGranted != null && coarseLocationGranted) {
+                        // Only approximate location access granted.
+                    } else {
+                        // No location access granted.
+                    }
+                });
+
+        // Before you perform the actual permission request, check whether your app
+        // already has the permissions, and whether your app needs to show a permission
+        // rationale dialog. For more details, see Request permissions.
+        locationPermissionRequest.launch(new String[] {
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+        });
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  Always check if you already hold the permission before launching the request using `ContextCompat.checkSelfPermission`. Only request permissions at the point in your UI where the feature is needed, not at app startup.
+</Note>
+
+## Getting the location
+
+Once you have permission, use the [Fused Location Provider](https://developer.android.com/training/location/retrieve-current) from the `play-services-location` library to retrieve the device's location efficiently:
+
+<Steps>
+  <Step title="Add the dependency">
+    ```kotlin
+    // build.gradle.kts
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+    ```
+  </Step>
+  <Step title="Create a FusedLocationProviderClient">
+    ```kotlin
+    private val fusedLocationClient: FusedLocationProviderClient =
+        LocationServices.getFusedLocationProviderClient(this)
+    ```
+  </Step>
+  <Step title="Request a location update">
+    Build a `LocationRequest` with your desired accuracy and interval, then call `requestLocationUpdates`:
+
+    ```kotlin
+    val locationRequest = LocationRequest.Builder(
+        Priority.PRIORITY_HIGH_ACCURACY,
+        intervalMillis = 10_000L
+    ).build()
+
+    fusedLocationClient.requestLocationUpdates(
+        locationRequest,
+        locationCallback,
+        Looper.getMainLooper()
+    )
+    ```
+  </Step>
+  <Step title="Remove updates when done">
+    Always remove location updates when the component is stopped to avoid battery waste:
+
+    ```kotlin
+    override fun onStop() {
+        super.onStop()
+        fusedLocationClient.removeLocationUpdates(locationCallback)
+    }
+    ```
+  </Step>
+</Steps>

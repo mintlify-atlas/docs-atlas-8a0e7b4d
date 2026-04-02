@@ -1,0 +1,216 @@
+---
+title: "DataStore"
+description: "Persist key-value pairs and typed objects asynchronously with Jetpack DataStore."
+keywords: ["DataStore", "Preferences DataStore", "Proto DataStore", "MultiProcess", "SharedPreferences", "migration"]
+---
+
+Jetpack DataStore is a data storage solution that stores data asynchronously using Kotlin coroutines and Flow. It replaces `SharedPreferences` and comes in two flavors: **Preferences DataStore** for key-value pairs, and **Proto DataStore** for typed objects backed by Protocol Buffers.
+
+<Tabs>
+  <Tab title="Preferences DataStore">
+    ## Create a Preferences DataStore
+
+    Declare the instance at the top level of your Kotlin file using the `preferencesDataStore` delegate. This creates a singleton scoped to the `Context`.
+
+    ```kotlin
+    // At the top level of your kotlin file:
+    val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+    ```
+
+    ## Define a key
+
+    Use the typed key factories (e.g. `intPreferencesKey`, `stringPreferencesKey`) to declare each preference key:
+
+    ```kotlin
+    val EXAMPLE_COUNTER = intPreferencesKey("example_counter")
+    ```
+
+    ## Read data
+
+    Access data through `dataStore.data`, which exposes a `Flow<Preferences>`. Map it to extract the specific value you need:
+
+    ```kotlin
+    fun counterFlow(): Flow<Int> = context.dataStore.data.map { preferences ->
+        preferences[EXAMPLE_COUNTER] ?: 0
+    }
+    ```
+
+    ## Write data
+
+    Use `updateData` to perform an atomic read-modify-write:
+
+    ```kotlin
+    suspend fun incrementCounter() {
+        context.dataStore.updateData {
+            it.toMutablePreferences().also { preferences ->
+                preferences[EXAMPLE_COUNTER] = (preferences[EXAMPLE_COUNTER] ?: 0) + 1
+            }
+        }
+    }
+    ```
+
+    Alternatively, use the `edit` extension for a more concise syntax similar to `SharedPreferences.edit()`:
+
+    ```kotlin
+    suspend fun incrementCounterWithEdit() {
+        context.dataStore.edit { preferences ->
+            preferences[EXAMPLE_COUNTER] = (preferences[EXAMPLE_COUNTER] ?: 0) + 1
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Proto DataStore">
+    ## Create a Proto DataStore
+
+    Proto DataStore stores typed objects defined in a `.proto` schema. You need a `Serializer` implementation and the `dataStore` delegate:
+
+    ```kotlin
+    val Context.dataStore: DataStore<Settings> by dataStore(
+        fileName = "settings.pb",
+        serializer = SettingsSerializer,
+    )
+    ```
+
+    ## Implement a serializer
+
+    The serializer handles reading from and writing to the underlying file. Wrap `InvalidProtocolBufferException` in a `CorruptionException`:
+
+    ```kotlin
+    object SettingsSerializer : Serializer<Settings> {
+        override val defaultValue: Settings = Settings.getDefaultInstance()
+
+        override suspend fun readFrom(input: InputStream): Settings {
+            try {
+                return Settings.parseFrom(input)
+            } catch (exception: InvalidProtocolBufferException) {
+                throw CorruptionException("Cannot read proto.", exception)
+            }
+        }
+
+        override suspend fun writeTo(t: Settings, output: OutputStream) {
+            return t.writeTo(output)
+        }
+    }
+    ```
+
+    ## Read data
+
+    Collect values from `dataStore.data` and map to the field you need:
+
+    ```kotlin
+    fun counterFlow(): Flow<Int> = context.dataStore.data.map { settings ->
+        settings.exampleCounter
+    }
+    ```
+
+    ## Write data
+
+    Use `updateData` with a copy builder to update fields atomically:
+
+    ```kotlin
+    suspend fun incrementCounter() {
+        context.dataStore.updateData { settings ->
+            settings.copy { exampleCounter = exampleCounter + 1 }
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Multi-process">
+    ## Create a multi-process DataStore
+
+    When you need to share data across multiple processes (for example, an app and a widget), use `MultiProcessDataStoreFactory`:
+
+    ```kotlin
+    fun createMultiProcessDataStore(context: Context): DataStore<Time> {
+        val dataStore = MultiProcessDataStoreFactory.create(
+            serializer = TimeSerializer,
+            produceFile = {
+                File("${context.cacheDir.path}/time.pb")
+            },
+            corruptionHandler = null
+        )
+        return dataStore
+    }
+    ```
+
+    ## Define the data model
+
+    Annotate your data class with `@Serializable` from `kotlinx.serialization`:
+
+    ```kotlin
+    @Serializable
+    data class Time(
+        val lastUpdateMillis: Long
+    )
+    ```
+
+    ## Implement a serializer
+
+    Use `kotlinx.serialization` JSON encoding:
+
+    ```kotlin
+    object TimeSerializer : Serializer<Time> {
+
+        override val defaultValue: Time = Time(lastUpdateMillis = 0L)
+
+        override suspend fun readFrom(input: InputStream): Time =
+            try {
+                Json.decodeFromString<Time>(
+                    input.readBytes().decodeToString()
+                )
+            } catch (serialization: SerializationException) {
+                throw CorruptionException("Unable to read Time", serialization)
+            }
+
+        override suspend fun writeTo(t: Time, output: OutputStream) {
+            output.write(
+                Json.encodeToString(t)
+                    .encodeToByteArray()
+            )
+        }
+    }
+    ```
+
+    ## Read and write data
+
+    Use the same `data` Flow and `updateData` patterns as single-process DataStore:
+
+    ```kotlin
+    fun timeFlow(): Flow<Long> = dataStore.data.map { time ->
+        time.lastUpdateMillis
+    }
+
+    suspend fun updateLastUpdateTime() {
+        dataStore.updateData { time ->
+            time.copy(lastUpdateMillis = System.currentTimeMillis())
+        }
+    }
+    ```
+
+    <Warning>
+      All processes must use the same file path when creating the `MultiProcessDataStore`. Using different paths will cause each process to maintain its own isolated store.
+    </Warning>
+  </Tab>
+  <Tab title="Migrate from SharedPreferences">
+    ## Migrate to Preferences DataStore
+
+    Pass a `SharedPreferencesMigration` in `produceMigrations` when declaring your DataStore. Use the same name as your existing `SharedPreferences` file:
+
+    ```kotlin
+    private const val SETTINGS_NAME = "settings"
+
+    private val Context.dataStore by preferencesDataStore(
+        name = SETTINGS_NAME,
+        produceMigrations = { context ->
+            listOf(SharedPreferencesMigration(context, SETTINGS_NAME))
+        }
+    )
+    ```
+
+    DataStore runs the migration on first access. After migration completes successfully, the original `SharedPreferences` file is deleted.
+
+    <Note>
+      You should remove all direct `SharedPreferences` usages from your app after migrating. Accessing both the old `SharedPreferences` and the new DataStore simultaneously can lead to data inconsistencies.
+    </Note>
+  </Tab>
+</Tabs>

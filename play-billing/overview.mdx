@@ -1,0 +1,223 @@
+---
+title: "Play Billing"
+description: "Integrate Google Play Billing to sell in-app products and subscriptions, from BillingClient setup through to purchase acknowledgment."
+keywords: ["play billing", "in-app purchases", "subscriptions", "billing client", "google play"]
+---
+
+The Google Play Billing Library handles communication with Google Play so you can sell in-app products and subscriptions from your app. This page walks through the complete purchase flow: initialising the client, querying products, launching the purchase UI, and handling the result.
+
+<Note>
+The source snippets on this page are taken from the `BillingClientWrapper` Java class in the `playbilling` module. The Play Billing Library API is identical from Kotlin.
+</Note>
+
+## Purchase flow
+
+<Steps>
+  <Step title="Initialise BillingClient">
+    Create a `BillingClient` with a `PurchasesUpdatedListener`. This listener receives every purchase result — whether triggered by your code or a pending purchase completing in the background.
+
+    ```java
+    PurchasesUpdatedListener purchasesUpdatedListener =
+            (billingResult, purchases) -> {
+                if (billingResult.getResponseCode() == BillingResponseCode.OK && purchases != null) {
+                    for (Purchase purchase : purchases) {
+                        // Process the purchase.
+                    }
+                } else if (billingResult.getResponseCode() == BillingResponseCode.USER_CANCELED) {
+                    // Handle an error caused by a user canceling the purchase flow.
+                } else {
+                    // Handle any other error codes.
+                }
+            };
+
+    this.billingClient =
+            BillingClient.newBuilder(context)
+                    .setListener(purchasesUpdatedListener)
+                    .enablePendingPurchases(PendingPurchasesParams.newBuilder()
+                            .enableOneTimeProducts()
+                            .build())
+                    .build();
+    ```
+  </Step>
+
+  <Step title="Connect to Google Play">
+    Call `startConnection` before making any billing requests. When the connection is established, `onBillingSetupFinished` fires and you can query products immediately.
+
+    ```java
+    billingClient.startConnection(
+            new BillingClientStateListener() {
+                @Override
+                public void onBillingSetupFinished(BillingResult billingResult) {
+                    if (billingResult.getResponseCode() == BillingResponseCode.OK) {
+                        // The BillingClient is ready. You can query purchases here.
+                        queryProductDetails();
+                    }
+                }
+
+                @Override
+                public void onBillingServiceDisconnected() {
+                    // Try to restart the connection on the next request to
+                    // Google Play by calling the startConnection() method.
+                }
+            });
+    ```
+  </Step>
+
+  <Step title="Query product details">
+    Use `queryProductDetailsAsync` to fetch the title, description, and pricing for your configured products. You must specify each product ID and its type (`SUBS` for subscriptions, `INAPP` for one-time products).
+
+    ```java
+    QueryProductDetailsParams queryProductDetailsParams =
+            QueryProductDetailsParams.newBuilder()
+                    .setProductList(
+                            ImmutableList.of(
+                                    QueryProductDetailsParams.Product.newBuilder()
+                                            .setProductId("product_id_example")
+                                            .setProductType(ProductType.SUBS)
+                                            .build()))
+                    .build();
+
+    billingClient.queryProductDetailsAsync(
+            queryProductDetailsParams,
+            (billingResult, fetchedProductDetailsList) -> {
+                if (billingResult.getResponseCode() == BillingResponseCode.OK
+                        && fetchedProductDetailsList != null) {
+                    this.productDetailsList = fetchedProductDetailsList.getProductDetailsList();
+                    if (!this.productDetailsList.isEmpty()) {
+                        this.productDetails = this.productDetailsList.get(0);
+                        // Any methods that require productDetails should be called from here.
+                    }
+                }
+            });
+    ```
+  </Step>
+
+  <Step title="Launch the purchase flow">
+    Build `BillingFlowParams` with the `ProductDetails` from the previous step, then call `launchBillingFlow`. Google Play displays the purchase sheet; the result is delivered to your `PurchasesUpdatedListener`.
+
+    For a subscription upgrade or downgrade, include `SubscriptionUpdateParams` with the token of the existing subscription:
+
+    ```java
+    ProductDetailsParams productDetailsParams =
+            ProductDetailsParams.newBuilder()
+                    .setProductDetails(productDetails)
+                    .build();
+
+    BillingFlowParams billingFlowParams =
+            BillingFlowParams.newBuilder()
+                    .setSubscriptionUpdateParams(
+                            SubscriptionUpdateParams.newBuilder()
+                                    .setOldPurchaseToken(purchaseTokenOfExistingSubscription)
+                                    .build())
+                    .setProductDetailsParamsList(ImmutableList.of(productDetailsParams))
+                    .build();
+
+    billingClient.launchBillingFlow(activity, billingFlowParams);
+    ```
+
+    For subscriptions with multiple offer tiers, include the `offerToken` from `SubscriptionOfferDetails`:
+
+    ```java
+    String offerToken =
+            productDetails.getSubscriptionOfferDetails().get(selectedOfferIndex).getOfferToken();
+
+    BillingFlowParams billingFlowParams =
+            BillingFlowParams.newBuilder()
+                    .setProductDetailsParamsList(
+                            ImmutableList.of(
+                                    ProductDetailsParams.newBuilder()
+                                            .setProductDetails(productDetails)
+                                            .setOfferToken(offerToken)
+                                            .build()))
+                    .setSubscriptionUpdateParams(
+                            SubscriptionUpdateParams.newBuilder()
+                                    .setOldPurchaseToken("old_purchase_token")
+                                    .setSubscriptionReplacementMode(
+                                            SubscriptionUpdateParams.ReplacementMode.CHARGE_FULL_PRICE)
+                                    .build())
+                    .build();
+
+    BillingResult billingResult = billingClient.launchBillingFlow(activity, billingFlowParams);
+    ```
+  </Step>
+
+  <Step title="Handle the purchase result">
+    Your `PurchasesUpdatedListener` receives the result. For consumable products (e.g. in-game currency), call `consumeAsync` to allow the user to buy again. For non-consumable products and subscriptions, call `acknowledgePurchase` within three days of the purchase being granted — otherwise Google Play will automatically refund the purchase.
+
+    **Consume a one-time product:**
+
+    ```java
+    ConsumeParams consumeParams =
+            ConsumeParams.newBuilder().setPurchaseToken(purchase.getPurchaseToken()).build();
+
+    ConsumeResponseListener listener =
+            (billingResult, purchaseToken) -> {
+                if (billingResult.getResponseCode() == BillingResponseCode.OK) {
+                    // Handle the success of the consume operation.
+                }
+            };
+
+    billingClient.consumeAsync(consumeParams, listener);
+    ```
+
+    **Acknowledge a subscription or non-consumable:**
+
+    ```java
+    if (purchase.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
+        if (!purchase.isAcknowledged()) {
+            AcknowledgePurchaseParams acknowledgePurchaseParams =
+                    AcknowledgePurchaseParams.newBuilder()
+                            .setPurchaseToken(purchase.getPurchaseToken())
+                            .build();
+            billingClient.acknowledgePurchase(acknowledgePurchaseParams, (billingResult) -> {
+                // Acknowledgment handled.
+            });
+        }
+    }
+    ```
+  </Step>
+</Steps>
+
+## Additional features
+
+### Billing configuration
+
+Retrieve the user's Play Store country code to adapt pricing displays or eligibility checks:
+
+```java
+GetBillingConfigParams getBillingConfigParams = GetBillingConfigParams.newBuilder().build();
+billingClient.getBillingConfigAsync(
+        getBillingConfigParams,
+        (billingResult, billingConfig) -> {
+            if (billingResult.getResponseCode() == BillingResponseCode.OK && billingConfig != null) {
+                String countryCode = billingConfig.getCountryCode();
+            } else {
+                // TODO: Handle errors
+            }
+        });
+```
+
+### In-app messaging
+
+Show Google Play's transactional in-app messages (e.g. renewal reminders, payment issue alerts) by calling `showInAppMessages` at an appropriate point in your app:
+
+```java
+InAppMessageParams inAppMessageParams =
+        InAppMessageParams.newBuilder()
+                .addInAppMessageCategoryToShow(
+                        InAppMessageParams.InAppMessageCategoryId.TRANSACTIONAL)
+                .build();
+billingClient.showInAppMessages(
+        activity,
+        inAppMessageParams,
+        (inAppMessageResult) -> {
+            if (inAppMessageResult.getResponseCode()
+                    == InAppMessageResult.InAppMessageResponseCode.NO_ACTION_NEEDED) {
+                // an in-app message was already displayed within the last day
+            }
+        });
+```
+
+<Warning>
+Always acknowledge or consume a purchase before granting entitlement to the user. Google Play will refund unacknowledged purchases after three days.
+</Warning>

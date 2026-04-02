@@ -1,0 +1,263 @@
+---
+title: "Navigation"
+description: "NavHost, NavController, composable destinations, bottom navigation bar, navigation rail, and tabs in Jetpack Compose."
+keywords: ["compose", "navigation", "NavHost", "NavController", "bottom navigation", "navigation rail"]
+---
+
+Navigation Compose integrates with the Jetpack Navigation component, providing a `NavHost` that manages a back stack of composable destinations. This page shows real patterns from the Android Snippets project.
+
+<Info>
+  Return to the [Jetpack Compose snippets overview](/compose/overview) for links to all other topic pages.
+</Info>
+
+## Defining destinations
+
+Define destinations as an enum or sealed class to keep route strings type-safe and centralized.
+
+```kotlin
+enum class Destination(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val contentDescription: String
+) {
+    SONGS("songs", "Songs", Icons.Default.MusicNote, "Songs"),
+    ALBUM("album", "Album", Icons.Default.Album, "Album"),
+    PLAYLISTS("playlist", "Playlist", Icons.Default.PlaylistAddCircle, "Playlist")
+}
+```
+
+## NavHost
+
+`NavHost` owns the back stack and renders the composable corresponding to the current route.
+
+```kotlin
+@Composable
+fun AppNavHost(
+    navController: NavHostController,
+    startDestination: Destination,
+    modifier: Modifier = Modifier
+) {
+    NavHost(
+        navController,
+        startDestination = startDestination.route
+    ) {
+        Destination.entries.forEach { destination ->
+            composable(destination.route) {
+                when (destination) {
+                    Destination.SONGS -> SongsScreen()
+                    Destination.ALBUM -> AlbumScreen()
+                    Destination.PLAYLISTS -> PlaylistScreen()
+                }
+            }
+        }
+    }
+}
+```
+
+<Tip>
+  Call `rememberNavController()` at the top of your composable hierarchy and pass it down as a parameter — do not pass it through `LocalNavController`.
+</Tip>
+
+## NavController with arguments
+
+Pass arguments by embedding them in the route path and declaring them with `navArgument`.
+
+```kotlin
+@Composable
+fun AnimateBetweenComposableDestinations() {
+    val navController = rememberNavController()
+    NavHost(
+        navController = navController, startDestination = "landing",
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None }
+    ) {
+        composable("landing") {
+            ScreenLanding(
+                onItemClicked = {
+                    navController.navigate("detail/${URLEncoder.encode(it)}")
+                }
+            )
+        }
+        composable(
+            "detail/{photoUrl}",
+            arguments = listOf(navArgument("photoUrl") { type = NavType.StringType }),
+            enterTransition = {
+                fadeIn(
+                    animationSpec = tween(300, easing = LinearEasing)
+                ) + slideIntoContainer(
+                    animationSpec = tween(300, easing = EaseIn),
+                    towards = AnimatedContentTransitionScope.SlideDirection.Start
+                )
+            },
+            exitTransition = {
+                fadeOut(
+                    animationSpec = tween(300, easing = LinearEasing)
+                ) + slideOutOfContainer(
+                    animationSpec = tween(300, easing = EaseOut),
+                    towards = AnimatedContentTransitionScope.SlideDirection.End
+                )
+            }
+        ) { backStackEntry ->
+            ScreenDetails(
+                photo = URLDecoder.decode(backStackEntry.arguments!!.getString("photoUrl")!!),
+                onBackClicked = {
+                    navController.popBackStack()
+                }
+            )
+        }
+    }
+}
+```
+
+## Navigation bar
+
+`NavigationBar` is the Material 3 bottom navigation bar. Use it with `Scaffold`'s `bottomBar` slot.
+
+```kotlin
+@Composable
+fun NavigationBarExample(modifier: Modifier = Modifier) {
+    val navController = rememberNavController()
+    val startDestination = Destination.SONGS
+    var selectedDestination by rememberSaveable { mutableIntStateOf(startDestination.ordinal) }
+
+    Scaffold(
+        modifier = modifier,
+        bottomBar = {
+            NavigationBar(windowInsets = NavigationBarDefaults.windowInsets) {
+                Destination.entries.forEachIndexed { index, destination ->
+                    NavigationBarItem(
+                        selected = selectedDestination == index,
+                        onClick = {
+                            navController.navigate(route = destination.route)
+                            selectedDestination = index
+                        },
+                        icon = {
+                            Icon(
+                                destination.icon,
+                                contentDescription = destination.contentDescription
+                            )
+                        },
+                        label = { Text(destination.label) }
+                    )
+                }
+            }
+        }
+    ) { contentPadding ->
+        AppNavHost(navController, startDestination, modifier = Modifier.padding(contentPadding))
+    }
+}
+```
+
+## Navigation rail
+
+Use `NavigationRail` on medium-width screens (tablets, foldables in book mode) instead of a bottom bar.
+
+```kotlin
+@Composable
+fun NavigationRailExample(modifier: Modifier = Modifier) {
+    val navController = rememberNavController()
+    val startDestination = Destination.SONGS
+    var selectedDestination by rememberSaveable { mutableIntStateOf(startDestination.ordinal) }
+
+    Scaffold(modifier = modifier) { contentPadding ->
+        NavigationRail(modifier = Modifier.padding(contentPadding)) {
+            Destination.entries.forEachIndexed { index, destination ->
+                NavigationRailItem(
+                    selected = selectedDestination == index,
+                    onClick = {
+                        navController.navigate(route = destination.route)
+                        selectedDestination = index
+                    },
+                    icon = {
+                        Icon(
+                            destination.icon,
+                            contentDescription = destination.contentDescription
+                        )
+                    },
+                    label = { Text(destination.label) }
+                )
+            }
+        }
+        AppNavHost(navController, startDestination)
+    }
+}
+```
+
+## Tabs
+
+`PrimaryTabRow` provides Material 3 tab navigation. Combine it with `NavHost` for full navigation support.
+
+```kotlin
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NavigationTabExample(modifier: Modifier = Modifier) {
+    val navController = rememberNavController()
+    val startDestination = Destination.SONGS
+    var selectedDestination by rememberSaveable { mutableIntStateOf(startDestination.ordinal) }
+
+    Scaffold(modifier = modifier) { contentPadding ->
+        PrimaryTabRow(
+            selectedTabIndex = selectedDestination,
+            modifier = Modifier.padding(contentPadding)
+        ) {
+            Destination.entries.forEachIndexed { index, destination ->
+                Tab(
+                    selected = selectedDestination == index,
+                    onClick = {
+                        navController.navigate(route = destination.route)
+                        selectedDestination = index
+                    },
+                    text = {
+                        Text(
+                            text = destination.label,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+            }
+        }
+        AppNavHost(navController, startDestination)
+    }
+}
+```
+
+## Back navigation in a top app bar
+
+Use `navigateBack` from `NavController` to pop the back stack when the user taps the navigation icon.
+
+```kotlin
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TopBarNavigationExample(
+    navigateBack: () -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Text("Navigation example")
+                },
+                navigationIcon = {
+                    IconButton(onClick = navigateBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Localized description"
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Text(
+            "Click the back button to pop from the back stack.",
+            modifier = Modifier.padding(innerPadding),
+        )
+    }
+}
+```
+
+<Note>
+  For adaptive navigation that switches between a bottom bar, rail, and drawer depending on window size, see the [adaptive layouts](/compose/adaptive-layouts) page.
+</Note>

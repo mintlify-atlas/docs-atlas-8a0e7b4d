@@ -1,0 +1,258 @@
+---
+title: "Kotlin coroutines"
+description: "Test coroutine-based code in Android using kotlinx-coroutines-test."
+keywords: ["coroutines", "testing", "runTest", "TestDispatcher", "ViewModel", "StateFlow"]
+---
+
+Kotlin coroutines require special test infrastructure to avoid flakiness and long waits caused by `delay`. The `kotlinx-coroutines-test` library provides `runTest`, test dispatchers, and utilities to control execution order precisely.
+
+## Testing suspending functions
+
+Use `runTest` to wrap any test body that calls `suspend` functions. It automatically skips virtual time, so `delay` calls complete instantly.
+
+```kotlin
+suspend fun fetchData(): String {
+    delay(1000L)
+    return "Hello world"
+}
+
+@Test
+fun dataShouldBeHelloWorld() = runTest {
+    val data = fetchData()
+    assertEquals("Hello world", data)
+}
+```
+
+## Injecting dispatchers
+
+Inject a `CoroutineDispatcher` into your classes so tests can substitute a `TestDispatcher` for `Dispatchers.IO`. This keeps coroutines on a controlled scheduler without real thread hops.
+
+```kotlin
+class Repository(private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO) {
+    private val scope = CoroutineScope(ioDispatcher)
+    val initialized = AtomicBoolean(false)
+
+    // Starts a new coroutine on the IO dispatcher
+    fun initialize() {
+        scope.launch {
+            initialized.set(true)
+        }
+    }
+
+    // Switches to the IO dispatcher; delay is skipped in tests
+    suspend fun fetchData(): String = withContext(ioDispatcher) {
+        require(initialized.get()) { "Repository should be initialized first" }
+        delay(500L)
+        "Hello world"
+    }
+}
+```
+
+In the test, pass a `StandardTestDispatcher` and call `advanceUntilIdle()` to drain pending work:
+
+```kotlin
+class RepositoryTest {
+    @Test
+    fun repoInitWorksAndDataIsHelloWorld() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = Repository(dispatcher)
+
+        repository.initialize()
+        advanceUntilIdle() // Runs the new coroutine
+        assertEquals(true, repository.initialized.get())
+
+        val data = repository.fetchData() // No thread switch, delay is skipped
+        assertEquals("Hello world", data)
+    }
+}
+```
+
+If your launch returns a `Deferred`, you can await it directly instead of calling `advanceUntilIdle`:
+
+```kotlin
+class BetterRepository(private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO) {
+    private val scope = CoroutineScope(ioDispatcher)
+
+    fun initialize() = scope.async { /* ... */ }
+}
+
+class BetterRepositoryTest {
+    @Test
+    fun repoInitWorks() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = BetterRepository(dispatcher)
+
+        repository.initialize().await() // Suspends until the new coroutine is done
+        assertEquals(true, repository.initialized.get())
+    }
+}
+```
+
+## Testing a ViewModel with `viewModelScope`
+
+`viewModelScope` uses `Dispatchers.Main`. In a test environment, you must replace `Main` with a test dispatcher before constructing the ViewModel.
+
+**ViewModel under test:**
+
+```kotlin
+class HomeViewModel : ViewModel() {
+    private val _message = MutableStateFlow("")
+    val message: StateFlow<String> get() = _message
+
+    fun loadMessage() {
+        viewModelScope.launch {
+            _message.value = "Greetings!"
+        }
+    }
+}
+```
+
+**Test — manual `setMain` / `resetMain`:**
+
+```kotlin
+class HomeViewModelTest {
+    @Test
+    fun settingMainDispatcher() = runTest {
+        val testDispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+
+        try {
+            val viewModel = HomeViewModel()
+            viewModel.loadMessage() // Uses testDispatcher, runs its coroutine eagerly
+            assertEquals("Greetings!", viewModel.message.value)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}
+```
+
+### Using a reusable JUnit rule
+
+Extract `setMain` / `resetMain` into a `TestWatcher` to avoid boilerplate across tests:
+
+```kotlin
+class MainDispatcherRule(
+    val testDispatcher: TestDispatcher = UnconfinedTestDispatcher(),
+) : TestWatcher() {
+    override fun starting(description: Description) {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    override fun finished(description: Description) {
+        Dispatchers.resetMain()
+    }
+}
+
+class HomeViewModelTestUsingRule {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun settingMainDispatcher() = runTest { // Uses Main's scheduler
+        val viewModel = HomeViewModel()
+        viewModel.loadMessage()
+        assertEquals("Greetings!", viewModel.message.value)
+    }
+}
+```
+
+## Choosing a test dispatcher
+
+<Tabs>
+  <Tab title="StandardTestDispatcher">
+    Coroutines are queued but not run until you explicitly advance the scheduler. Use this when you need fine-grained control over execution order.
+
+    ```kotlin
+    @Test
+    fun standardTest() = runTest {
+        val userRepo = UserRepository()
+
+        launch { userRepo.register("Alice") }
+        launch { userRepo.register("Bob") }
+        advanceUntilIdle() // Yields to perform the registrations
+
+        assertEquals(listOf("Alice", "Bob"), userRepo.getAllUsers()) // ✅ Passes
+    }
+    ```
+
+    <Warning>
+      Without `advanceUntilIdle()`, launched coroutines are never executed and assertions run against the initial state.
+    </Warning>
+  </Tab>
+  <Tab title="UnconfinedTestDispatcher">
+    Coroutines start eagerly on the current thread. Use this when you want a simpler test that doesn't require manual scheduler advancement.
+
+    ```kotlin
+    @Test
+    fun unconfinedTest() = runTest(UnconfinedTestDispatcher()) {
+        val userRepo = UserRepository()
+
+        launch { userRepo.register("Alice") }
+        launch { userRepo.register("Bob") }
+
+        assertEquals(listOf("Alice", "Bob"), userRepo.getAllUsers()) // ✅ Passes
+    }
+    ```
+
+    <Note>
+      `UnconfinedTestDispatcher` only runs coroutines eagerly up to the first suspension point. A `delay` inside a launched coroutine will still cause later registrations to be missed.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Testing state managed with an injected scope
+
+When a class manages state via a `CoroutineScope` parameter, pass `this` (the `TestScope`) directly:
+
+```kotlin
+class UserState(
+    private val userRepository: UserRepository,
+    private val scope: CoroutineScope,
+) {
+    private val _users = MutableStateFlow(emptyList<String>())
+    val users: StateFlow<List<String>> = _users.asStateFlow()
+
+    fun registerUser(name: String) {
+        scope.launch {
+            userRepository.register(name)
+            _users.update { userRepository.getAllUsers() }
+        }
+    }
+}
+```
+
+```kotlin
+class UserStateTest {
+    @Test
+    fun addUserTest() = runTest { // this: TestScope
+        val repository = FakeUserRepository()
+        val userState = UserState(repository, scope = this)
+
+        userState.registerUser("Mona")
+        advanceUntilIdle() // Let the coroutine complete and changes propagate
+
+        assertEquals(listOf("Mona"), userState.users.value)
+    }
+}
+```
+
+## Injecting multiple dispatchers in one test
+
+When you have multiple collaborators each needing their own dispatcher, use `MainDispatcherRule` for sharing a scheduler:
+
+```kotlin
+class DispatcherTypesTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun injectingTestDispatchers() = runTest { // Uses Main's scheduler
+        // Reuse the UnconfinedTestDispatcher from the Main dispatcher
+        val unconfinedRepo = Repository(mainDispatcherRule.testDispatcher)
+
+        // Create a new StandardTestDispatcher (shares Main's scheduler)
+        val standardRepo = Repository(StandardTestDispatcher())
+    }
+}
+```

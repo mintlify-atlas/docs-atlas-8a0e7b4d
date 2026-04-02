@@ -1,0 +1,579 @@
+---
+title: "Android XR"
+description: "Build spatial experiences for Android XR using ARCore, Jetpack SceneCore, XR Compose, and projected environments for AI glasses."
+keywords: ["android xr", "arcore", "scenecore", "spatial", "xr compose", "projected", "ar", "mixed reality"]
+---
+
+Android XR lets you build immersive spatial apps that combine 3D content, AR tracking, and spatial UI. This page covers the key APIs: the XR runtime session, ARCore integration, Jetpack SceneCore entities, XR Compose layouts, and projected environments for AI glasses.
+
+## Session
+
+Every XR feature requires an `androidx.xr.runtime.Session`. You create one from a `ComponentActivity`, or access it inside Compose via `LocalSession`.
+
+```kotlin
+fun ComponentActivity.createSession() {
+    when (val result = Session.create(this)) {
+        is SessionCreateSuccess -> {
+            val xrSession = result.session
+            // ...
+        }
+        else ->
+            TODO(/* A different unhandled exception was thrown. */)
+    }
+}
+```
+
+Inside a composable, use the `LocalSession` composition local:
+
+```kotlin
+@Composable
+fun ComposableUsingSession() {
+    val session = LocalSession.current
+}
+```
+
+### Switching between Home Space and Full Space
+
+Your app can request a mode transition at any time:
+
+```kotlin
+// From Compose
+val session = LocalSession.current ?: return
+session.scene.requestHomeSpaceMode()
+// or
+session.scene.requestFullSpaceMode()
+```
+
+---
+
+<Tabs>
+  <Tab title="ARCore">
+    ## ARCore
+
+    ARCore APIs are in `androidx.xr.arcore`. You configure tracking features on the session before using them.
+
+    ### Plane tracking
+
+    Enable horizontal and vertical plane detection, then collect plane updates as a Flow:
+
+    ```kotlin
+    fun configurePlaneTracking(session: Session) {
+        val newConfig = session.config.copy(
+            planeTracking = PlaneTrackingMode.HORIZONTAL_AND_VERTICAL,
+        )
+        when (val result = session.configure(newConfig)) {
+            is SessionConfigureSuccess -> TODO(/* Success! */)
+            else ->
+                TODO(/* The session could not be configured. */)
+        }
+    }
+
+    private suspend fun subscribePlanes(session: Session) {
+        Plane.subscribe(session).collect { planes ->
+            // Planes have changed; update plane rendering
+        }
+    }
+    ```
+
+    ### Hit testing
+
+    Use `hitTest` to find what the device is pointing at, then filter by plane label:
+
+    ```kotlin
+    val results = androidx.xr.arcore.hitTest(session, ray)
+    // When interested in the first Table hit:
+    val tableHit = results.firstOrNull {
+        val trackable = it.trackable
+        trackable is Plane && trackable.state.value.label == Plane.Label.TABLE
+    }
+    ```
+
+    ### Anchors
+
+    Anchors let you fix content to a point in the physical world. Configure anchor persistence first, then create an anchor at a pose or from a trackable:
+
+    ```kotlin
+    // Configure local anchor persistence
+    val newConfig = session.config.copy(
+        anchorPersistence = AnchorPersistenceMode.LOCAL,
+    )
+    session.configure(newConfig)
+
+    // Create an anchor at an arbitrary pose
+    when (val result = Anchor.create(session, pose)) {
+        is AnchorCreateSuccess -> { /* anchor stored in result.anchor */ }
+        else -> { /* handle failure */ }
+    }
+
+    // Or create an anchor from a trackable (e.g. a detected plane)
+    when (val result = anchorable.createAnchor(pose)) {
+        is AnchorCreateSuccess -> { /* anchor stored in result.anchor */ }
+        else -> { /* handle failure */ }
+    }
+    ```
+
+    Attach a SceneCore entity to an anchor so it moves with the real world:
+
+    ```kotlin
+    AnchorEntity.create(session, anchor).apply {
+        parent = session.scene.activitySpace
+        addChild(entity)
+    }
+    ```
+
+    #### Persisting anchors across sessions
+
+    ```kotlin
+    // Save an anchor and get a UUID to store
+    val uuid = anchor.persist()
+
+    // Restore the anchor in a later session
+    when (val result = Anchor.load(session, uuid)) {
+        is AnchorCreateSuccess -> { /* result.anchor */ }
+        else -> { /* handle failure */ }
+    }
+
+    // Remove a persisted anchor
+    Anchor.unpersist(session, uuid)
+
+    // List all persisted anchor UUIDs
+    val uuids = Anchor.getPersistedAnchorUuids(session)
+    ```
+
+    ### Hand tracking
+
+    Enable tracking for both hands and collect per-frame joint poses:
+
+    ```kotlin
+    // Configure hand tracking
+    val newConfig = session.config.copy(
+        handTracking = HandTrackingMode.BOTH
+    )
+    session.configure(newConfig)
+
+    // Collect left hand state
+    Hand.left(session)?.state?.collect { handState ->
+        // Use handState.handJoints to position entities
+    }
+    ```
+
+    Detect a pinch gesture by measuring the distance between the thumb tip and index tip:
+
+    ```kotlin
+    val thumbTip = handState.handJoints[HandJointType.HAND_JOINT_TYPE_THUMB_TIP] ?: return false
+    val thumbTipPose = session.scene.perceptionSpace.transformPoseTo(thumbTip, session.scene.activitySpace)
+    val indexTip = handState.handJoints[HandJointType.HAND_JOINT_TYPE_INDEX_TIP] ?: return false
+    val indexTipPose = session.scene.perceptionSpace.transformPoseTo(indexTip, session.scene.activitySpace)
+    return Vector3.distance(thumbTipPose.translation, indexTipPose.translation) < 0.05
+    ```
+
+    To target the user's non-dominant hand, read their handedness preference:
+
+    ```kotlin
+    val handedness = Hand.getPrimaryHandSide(activity.contentResolver)
+    val secondaryHand = if (handedness == Hand.HandSide.LEFT) Hand.right(session) else Hand.left(session)
+    ```
+  </Tab>
+  <Tab title="SceneCore">
+    ## Jetpack SceneCore
+
+    SceneCore is the 3D scene graph for Android XR. You create entities and arrange them in a spatial hierarchy rooted at `session.scene.activitySpace`.
+
+    ### Entities
+
+    Set an entity's position and orientation using `setPose`:
+
+    ```kotlin
+    // Place the entity forward 2 meters
+    val newPosition = Vector3(0f, 0f, -2f)
+    // Rotate the entity by 180 degrees on the up axis (upside-down)
+    val newOrientation = Quaternion.fromEulerAngles(0f, 0f, 180f)
+    // Update the position and rotation on the entity
+    entity.setPose(Pose(newPosition, newOrientation))
+    ```
+
+    Other common entity operations:
+
+    ```kotlin
+    // Disable the entity
+    entity.setEnabled(false)
+
+    // Double the size of the entity
+    entity.setScale(2f)
+    ```
+
+    ### glTF models
+
+    Load a `.glb` file asynchronously and create a renderable entity from it:
+
+    ```kotlin
+    // Load the model
+    val gltfModel = GltfModel.create(session, Paths.get("models", "saturn_rings.glb"))
+
+    // Create a renderable entity (requires SPATIAL_3D_CONTENT capability)
+    if (session.scene.spatialCapabilities.contains(SpatialCapability.SPATIAL_3D_CONTENT)) {
+        val gltfEntity = GltfModelEntity.create(session, gltfModel)
+    }
+
+    // Start a named animation loop
+    gltfEntity.startAnimation(loop = true, animationName = "Walk")
+    ```
+
+    ### Interactable components
+
+    React to hand input on an entity using `InteractableComponent`:
+
+    ```kotlin
+    val executor = Executors.newSingleThreadExecutor()
+    val interactableComponent = InteractableComponent.create(session, executor) {
+        // when the user disengages with the entity with their hands
+        if (it.source == InputEvent.Source.HANDS && it.action == InputEvent.Action.UP) {
+            // increase size with right hand and decrease with left
+            if (it.pointerType == InputEvent.Pointer.RIGHT) {
+                entity.setScale(1.5f)
+            } else if (it.pointerType == InputEvent.Pointer.LEFT) {
+                entity.setScale(0.5f)
+            }
+        }
+    }
+    entity.addComponent(interactableComponent)
+    ```
+
+    ### Spatial environments
+
+    You can replace the default environment with a custom skybox and geometry:
+
+    ```kotlin
+    // Load the environment assets
+    val environmentGeometry = GltfModel.create(session, Paths.get("DayGeometry.glb"))
+    val lightingForSkybox = ExrImage.createFromZip(session, Paths.get("BlueSkyboxLighting.zip"))
+
+    // Apply the environment
+    val spatialEnvironmentPreference =
+        SpatialEnvironment.SpatialEnvironmentPreference(lightingForSkybox, environmentGeometry)
+    session.scene.spatialEnvironment.preferredSpatialEnvironment = spatialEnvironmentPreference
+    ```
+
+    Control passthrough opacity independently:
+
+    ```kotlin
+    session.scene.spatialEnvironment.preferredPassthroughOpacity = 1.0f
+    val currentPassthroughOpacity = session.scene.spatialEnvironment.currentPassthroughOpacity
+    ```
+  </Tab>
+  <Tab title="XR Compose">
+    ## XR Compose
+
+    XR Compose extends Jetpack Compose with spatial layout primitives. Spatial UI lives inside a `Subspace`, which defines a 3D coordinate space within your composable hierarchy.
+
+    ### Checking spatial capabilities
+
+    Before rendering spatial UI, check whether the device supports it:
+
+    ```kotlin
+    if (LocalSpatialCapabilities.current.isSpatialUiEnabled) {
+        SupportingInfoPanel()
+    } else {
+        ButtonToPresentInfoModal()
+    }
+
+    // Similar check for spatial audio
+    val spatialAudioEnabled = LocalSpatialCapabilities.current.isSpatialAudioEnabled
+    ```
+
+    ### Subspace and SpatialPanel
+
+    A `Subspace` is the entry point for spatial content. Place your app inside a `SpatialPanel` to make it movable and resizable in 3D space:
+
+    ```kotlin
+    setContent {
+        // This is a top-level subspace
+        Subspace {
+            SpatialPanel {
+                MyComposable()
+            }
+        }
+    }
+    ```
+
+    A `SpatialPanel` with explicit dimensions and drag/resize policies:
+
+    ```kotlin
+    Subspace {
+        SpatialPanel(
+            SubspaceModifier
+                .height(824.dp)
+                .width(1400.dp),
+            dragPolicy = MovePolicy(),
+            resizePolicy = ResizePolicy(),
+        ) {
+            SpatialPanelContent()
+        }
+    }
+    ```
+
+    Wrap your app content to gracefully handle both spatial and non-spatial environments:
+
+    ```kotlin
+    if (LocalSpatialCapabilities.current.isSpatialUiEnabled) {
+        Subspace {
+            SpatialPanel(
+                dragPolicy = MovePolicy(),
+                resizePolicy = ResizePolicy(),
+            ) {
+                AppContent()
+            }
+        }
+    } else {
+        AppContent()
+    }
+    ```
+
+    ### Spatial layouts
+
+    Arrange multiple panels with `SpatialRow` and `SpatialColumn`:
+
+    ```kotlin
+    Subspace {
+        SpatialRow {
+            SpatialColumn {
+                SpatialPanel(SubspaceModifier.height(250.dp).width(400.dp)) {
+                    SpatialPanelContent("Top Left")
+                }
+                SpatialPanel(SubspaceModifier.height(200.dp).width(400.dp)) {
+                    SpatialPanelContent("Middle Left")
+                }
+                SpatialPanel(SubspaceModifier.height(250.dp).width(400.dp)) {
+                    SpatialPanelContent("Bottom Left")
+                }
+            }
+            SpatialColumn {
+                SpatialPanel(SubspaceModifier.height(250.dp).width(400.dp)) {
+                    SpatialPanelContent("Top Right")
+                }
+                SpatialPanel(SubspaceModifier.height(200.dp).width(400.dp)) {
+                    SpatialPanelContent("Middle Right")
+                }
+                SpatialPanel(SubspaceModifier.height(250.dp).width(400.dp)) {
+                    SpatialPanelContent("Bottom Right")
+                }
+            }
+        }
+    }
+    ```
+
+    ### Orbiter
+
+    An `Orbiter` attaches UI to the edge of a `SpatialPanel` — ideal for navigation bars and toolbars. It floats just outside the panel boundary:
+
+    ```kotlin
+    @Composable
+    fun OrbiterExample() {
+        Orbiter(
+            position = ContentEdge.Bottom,
+            offset = 96.dp,
+            alignment = Alignment.CenterHorizontally
+        ) {
+            Surface(Modifier.clip(CircleShape)) {
+                Row(
+                    Modifier
+                        .background(color = Color.Black)
+                        .height(100.dp)
+                        .width(600.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Orbiter",
+                        color = Color.White,
+                        fontSize = 50.sp
+                    )
+                }
+            }
+        }
+    }
+    ```
+
+    You can also anchor an `Orbiter` to a `SpatialRow` spanning multiple panels:
+
+    ```kotlin
+    Subspace {
+        SpatialRow {
+            Orbiter(
+                position = ContentEdge.Top,
+                offset = 8.dp,
+                offsetType = OrbiterOffsetType.InnerEdge,
+                shape = SpatialRoundedCornerShape(size = CornerSize(50))
+            ) {
+                Text(
+                    "Hello World!",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier
+                        .background(Color.White)
+                        .padding(16.dp)
+                )
+            }
+            SpatialPanel(SubspaceModifier.height(824.dp).width(1400.dp)) { /* ... */ }
+            SpatialPanel(SubspaceModifier.height(824.dp).width(1400.dp)) { /* ... */ }
+        }
+    }
+    ```
+
+    <Tip>
+    To migrate an existing `NavigationRail` to XR, wrap it in an `Orbiter` at `ContentEdge.Start` instead of removing it:
+
+    ```kotlin
+    // Previous approach
+    NavigationRail()
+
+    // New XR differentiated approach
+    Orbiter(
+        position = ContentEdge.Start,
+        offset = dimensionResource(R.dimen.start_orbiter_padding),
+        alignment = Alignment.Top
+    ) {
+        NavigationRail()
+    }
+    ```
+    </Tip>
+  </Tab>
+  <Tab title="Projected (AI glasses)">
+    ## Projected environments
+
+    The projected APIs target Android XR AI glasses — a phone-paired device that overlays digital content onto the physical world. The phone and the glasses run separate activities that communicate through `ProjectedContext`.
+
+    ### Getting device contexts
+
+    From the phone, get a `Context` for the glasses:
+
+    ```kotlin
+    @OptIn(ExperimentalProjectedApi::class)
+    private fun getGlassesContext(context: Context): Context? {
+        return try {
+            // From a phone Activity or Service, get a context for the AI glasses.
+            ProjectedContext.createProjectedDeviceContext(context)
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Failed to create projected device context", e)
+            null
+        }
+    }
+    ```
+
+    From the glasses activity, get a `Context` for the phone:
+
+    ```kotlin
+    @OptIn(ExperimentalProjectedApi::class)
+    private fun getPhoneContext(activity: ComponentActivity): Context? {
+        return try {
+            // From an AI glasses Activity, get a context for the phone.
+            ProjectedContext.createHostDeviceContext(activity)
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Failed to create host device context", e)
+            null
+        }
+    }
+    ```
+
+    ### Glasses activity lifecycle
+
+    The glasses activity uses `ProjectedDisplayController` to observe whether the display is currently showing visuals (worn and active) or in audio-guidance-only mode:
+
+    ```kotlin
+    @OptIn(ExperimentalProjectedApi::class)
+    class GlassesMainActivity : ComponentActivity() {
+
+        private var displayController: ProjectedDisplayController? = null
+        private var isVisualUiSupported by mutableStateOf(false)
+        private var areVisualsOn by mutableStateOf(true)
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+
+            if (hasCameraPermission()) {
+                initializeGlassesFeatures()
+            } else {
+                requestHardwarePermissions()
+            }
+        }
+
+        private fun initializeGlassesFeatures() {
+            lifecycleScope.launch {
+                val projectedDeviceController = ProjectedDeviceController.create(this@GlassesMainActivity)
+                isVisualUiSupported = projectedDeviceController.capabilities.contains(CAPABILITY_VISUAL_UI)
+                // ...
+            }
+        }
+    }
+    ```
+
+    ### Requesting projected permissions
+
+    Permissions on the glasses (such as `CAMERA`) are requested through `ProjectedPermissionsResultContract`, not the standard Android contract:
+
+    ```kotlin
+    private val requestPermissionLauncher =
+        registerForActivityResult(ProjectedPermissionsResultContract()) { results ->
+            if (results[Manifest.permission.CAMERA] == true) {
+                initializeGlassesFeatures()
+            } else {
+                isPermissionDenied = true
+            }
+        }
+
+    private fun requestHardwarePermissions() {
+        val params = ProjectedPermissionsRequestParams(
+            permissions = listOf(Manifest.permission.CAMERA),
+            rationale = "Camera access is required to overlay digital content on your physical environment."
+        )
+        requestPermissionLauncher.launch(listOf(params))
+    }
+    ```
+
+    ### Observing device lifecycle (worn / not worn)
+
+    Monitor whether the glasses are being worn using `XrDevice.getLifecycle()`:
+
+    ```kotlin
+    val xrDevice = XrDevice.getCurrentDevice(projectedContext)
+
+    xrDevice.getLifecycle().currentStateFlow
+        .takeWhile { it != Lifecycle.State.DESTROYED }
+        .collect { state ->
+            when (state) {
+                Lifecycle.State.STARTED -> { /* Device is ACTIVE (worn) */ }
+                Lifecycle.State.CREATED -> { /* Device is INACTIVE (not worn) */ }
+                else -> { /* Handle other states */ }
+            }
+        }
+    ```
+
+    ### Using the glasses camera
+
+    When you create a `ProcessCameraProvider` with the projected context, `DEFAULT_BACK_CAMERA` maps to the glasses camera:
+
+    ```kotlin
+    val projectedContext = ProjectedContext.createProjectedDeviceContext(activity)
+    val cameraProviderFuture = ProcessCameraProvider.getInstance(projectedContext)
+
+    cameraProviderFuture.addListener({
+        val cameraProvider = cameraProviderFuture.get()
+        val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+
+        val imageCapture = ImageCapture.Builder()
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER)
+                    ).build()
+            )
+            .build()
+
+        cameraProvider.bindToLifecycle(activity, cameraSelector, imageCapture)
+    }, ContextCompat.getMainExecutor(activity))
+    ```
+
+    <Warning>
+    The projected APIs (`ExperimentalProjectedApi`) are experimental. Annotate call sites with `@OptIn(ExperimentalProjectedApi::class)` and expect the API surface to change in future releases.
+    </Warning>
+  </Tab>
+</Tabs>

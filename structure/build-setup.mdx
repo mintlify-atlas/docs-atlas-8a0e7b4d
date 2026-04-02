@@ -1,0 +1,179 @@
+---
+title: "Build setup"
+description: "Gradle configuration, Android Gradle Plugin version, version catalog, Spotless formatting, and CI pipeline for Android Snippets."
+---
+
+Android Snippets uses a standard Android multi-module Gradle build. This page describes the key configuration files and tooling you need to understand before making changes.
+
+## Gradle and Android Gradle Plugin
+
+The project uses the Kotlin DSL (`*.gradle.kts`) for all Gradle build files. The root build file is `build.gradle.kts`; each module has its own `build.gradle.kts`.
+
+The Android Gradle Plugin (AGP) version is managed through the version catalog. The current version is **9.1.0**.
+
+Plugin management is configured in `settings.gradle.kts`, which resolves plugins from the Gradle Plugin Portal, Google Maven, and Maven Central:
+
+```kotlin
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}
+```
+
+Dependency resolution is also configured in `settings.gradle.kts` and enforces that no individual subproject can declare its own repositories (`RepositoriesMode.FAIL_ON_PROJECT_REPOS`). All dependencies come from Google Maven, Maven Central, or JitPack (used for a single internal dependency).
+
+## Version catalog
+
+All dependency and plugin versions are centralised in `gradle/libs.versions.toml`. This is the single source of truth for every library version used across all modules.
+
+### Key versions
+
+| Key | Version |
+|---|---|
+| `androidGradlePlugin` | 9.1.0 |
+| `kotlin` | 2.3.10 |
+| `ksp` | 2.3.6 |
+| `compileSdk` | 36 |
+| `minSdk` | 36 |
+| `targetSdk` | 36 |
+| `androidx-compose-bom` | 2026.03.00 |
+| `hilt` | 2.59.2 |
+| `coroutines` | 1.10.2 |
+| `dataStore` | 1.2.1 |
+| `ktlint` | 1.5.0 |
+| `spotless` | 8.3.0 |
+
+### Key plugins
+
+| Catalog alias | Plugin ID |
+|---|---|
+| `android-application` | `com.android.application` |
+| `android-library` | `com.android.library` |
+| `compose-compiler` | `org.jetbrains.kotlin.plugin.compose` |
+| `hilt` | `com.google.dagger.hilt.android` |
+| `ksp` | `com.google.devtools.ksp` |
+| `kotlin-multiplatform` | `org.jetbrains.kotlin.multiplatform` |
+| `spotless` | `com.diffplug.spotless` |
+| `roborazzi` | `io.github.takahirom.roborazzi` |
+
+To add or update a dependency, edit `gradle/libs.versions.toml` and run `./gradlew build` to verify compatibility.
+
+<Tip>
+  The project includes the `com.github.ben-manes.versions` plugin (`gradle-versions`) and `nl.littlerobots.version-catalog-update` plugin (`version-catalog-update`) to help identify outdated dependencies. Run `./gradlew dependencyUpdates` to see a report.
+</Tip>
+
+## Snapshots
+
+You can test against AndroidX snapshot builds by passing a `snapshotVersion` property:
+
+```bash
+./gradlew build -PsnapshotVersion=<build-id>
+```
+
+When set, the build adds `https://androidx.dev/snapshots/builds/<build-id>/artifacts/repository/` as a Maven repository.
+
+## Spotless and ktlint
+
+All Kotlin source files are formatted using [Spotless](https://github.com/diffplug/spotless) with [ktlint](https://github.com/pinterest/ktlint). Spotless is applied to every subproject via the root `build.gradle.kts`:
+
+```kotlin
+allprojects {
+    apply(plugin = "com.diffplug.spotless")
+    extensions.configure<SpotlessExtension> {
+        kotlin {
+            target("**/*.kt")
+            targetExclude("**/build/**/*.kt", "spotless/**/*.kt")
+            ktlint(libs.versions.ktlint.get()).editorConfigOverride(
+                mapOf(
+                    "android" to "true",
+                    "ktlint_code_style" to "android_studio",
+                    "ij_kotlin_allow_trailing_comma" to "true",
+                )
+            )
+        }
+        kotlinGradle {
+            target("**/*.kts")
+            targetExclude("**/build/**/*.kts", "spotless/**/*.kts")
+        }
+        format("xml") {
+            target("**/*.xml")
+        }
+    }
+}
+```
+
+The `android_studio` code style profile is used. A set of ktlint rules are explicitly disabled in the root build file to accommodate patterns already present in the existing snippet code (for example, `filename`, `max-line-length`, and `trailing-comma` rules).
+
+### License headers
+
+Every `.kt`, `.kts`, and `.xml` file must contain an Apache 2.0 license header. Spotless enforces this using header templates stored in the `spotless/` directory:
+
+| Template file | Applies to |
+|---|---|
+| `spotless/copyright.kt` | Kotlin source files |
+| `spotless/copyright.kts` | Kotlin Gradle scripts |
+| `spotless/copyright.xml` | XML resource files |
+
+### Running Spotless locally
+
+```bash
+# Check for violations without modifying files
+./gradlew spotlessCheck
+
+# Auto-fix all formatting issues
+./gradlew spotlessApply
+```
+
+<Warning>
+  Always run `./gradlew spotlessApply` before pushing. The CI pipeline runs `spotlessApply` automatically on pull requests and commits any resulting changes back to your branch.
+</Warning>
+
+## CI pipeline
+
+The project uses GitHub Actions. Workflow files are in `.github/workflows/`.
+
+### Build workflow (`build.yml`)
+
+Runs on every push and pull request to any branch.
+
+- **Runner**: `ubuntu-latest`
+- **JDK**: Zulu 25
+- **Steps**:
+  1. Check out the repository
+  2. Set up Java 25
+  3. Run `./gradlew build --stacktrace` to build and test all modules
+  4. Run `./gradlew :watchfacepush:validator:run --stacktrace` to validate Watch Face Push snippets
+
+```yaml
+- name: Build All
+  run: ./gradlew build --stacktrace
+- name: Build Watch Face Push validation snippets
+  run: ./gradlew :watchfacepush:validator:run --stacktrace
+```
+
+### Spotless workflow (`apply_spotless.yml`)
+
+Runs on pull requests to any branch (only in the `android/snippets` repository, not forks).
+
+- **Runner**: `ubuntu-latest`
+- **JDK**: Zulu 17
+- **Steps**:
+  1. Check out the repository (full history)
+  2. Run `./gradlew spotlessApply`
+  3. Auto-commit any resulting formatting changes using `stefanzweifel/git-auto-commit-action`
+
+This means that if you forget to run `spotlessApply` locally, the CI will fix and commit the formatting for you automatically.
+
+### Other workflows
+
+| File | Purpose |
+|---|---|
+| `dependabot.yml` | Automated dependency update PRs |
+| `blunderbuss.yml` | Automatic PR reviewer assignment |
+| `snippet-bot.yml` | Bot that syncs code snippet regions to developer.android.com |
+| `update_deps.yml` | Scheduled dependency update job |
+| `build-ios.yml` | Builds the iOS target of the KMP shared module |
+| `sync_main_latest.yml` | Syncs the `main` branch to `latest` |

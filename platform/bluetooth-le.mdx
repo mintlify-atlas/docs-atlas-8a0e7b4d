@@ -1,0 +1,122 @@
+---
+title: "Bluetooth LE"
+description: "Scan for, connect to, and communicate with Bluetooth Low Energy devices on Android."
+keywords: ["Bluetooth LE", "BLE", "GATT", "scan", "BluetoothAdapter", "ScanCallback"]
+---
+
+Bluetooth Low Energy (BLE) lets your app interact with nearby devices that advertise BLE services, such as fitness trackers, sensors, and smart home devices. The Android BLE API is built around `BluetoothAdapter`, the BLE scanner, and the GATT protocol for reading and writing characteristics.
+
+<Note>
+  For a comprehensive guide including GATT connections and characteristic reads/writes, see the [Android BLE developer guide](https://developer.android.com/guide/topics/connectivity/bluetooth-le).
+</Note>
+
+## Required permissions
+
+Declare the following permissions in your `AndroidManifest.xml` before using BLE APIs:
+
+```xml
+<!-- Android 12 and higher -->
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+<!-- Android 11 and lower -->
+<uses-permission android:name="android.permission.BLUETOOTH" />
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+```
+
+## Set up Bluetooth
+
+<Steps>
+  <Step title="Get the BluetoothAdapter">
+    Retrieve the system `BluetoothManager`, then obtain the adapter from it. The adapter represents the device's Bluetooth radio.
+
+    ```kotlin
+    val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+    val bluetoothAdapter = bluetoothManager.adapter
+    ```
+  </Step>
+  <Step title="Ensure Bluetooth is enabled">
+    If the adapter is `null` or not enabled, prompt the user to enable it:
+
+    ```kotlin
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    private fun setUpBLE() {
+        val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val bluetoothAdapter = bluetoothManager.adapter
+
+        // Ensures Bluetooth is available on the device and it is enabled. If not,
+        // displays a dialog requesting user permission to enable Bluetooth.
+        if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled) {
+            val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+            startActivityForResult(enableBtIntent, REQUEST_ENABLE_BT)
+        }
+    }
+    ```
+  </Step>
+</Steps>
+
+## Scan for BLE devices
+
+### Handle scan results
+
+Implement a `ScanCallback` to receive devices as they are discovered. Add each found device to your list adapter:
+
+```kotlin
+private val leDeviceListAdapter: LeDeviceListAdapter? = null
+
+// Device scan callback.
+private val leScanCallback: ScanCallback = object : ScanCallback() {
+    override fun onScanResult(callbackType: Int, result: ScanResult) {
+        super.onScanResult(callbackType, result)
+        leDeviceListAdapter!!.addDevice(result.device)
+        leDeviceListAdapter.notifyDataSetChanged()
+    }
+}
+```
+
+### Start and stop scanning
+
+Scanning drains the battery. Stop after a reasonable timeout and always stop scanning when the user navigates away:
+
+```kotlin
+private val bluetoothLeScanner = BluetoothAdapter.getDefaultAdapter().bluetoothLeScanner
+private var mScanning = false
+private val handler = Handler()
+
+// Stops scanning after 10 seconds.
+private val SCAN_PERIOD: Long = 10000
+
+@RequiresPermission(Manifest.permission.BLUETOOTH_SCAN)
+private fun scanLeDevice() {
+    if (!mScanning) { // Stops scanning after a pre-defined scan period.
+        handler.postDelayed({
+            mScanning = false
+            bluetoothLeScanner.stopScan(leScanCallback)
+        }, SCAN_PERIOD)
+        mScanning = true
+        bluetoothLeScanner.startScan(leScanCallback)
+    } else {
+        mScanning = false
+        bluetoothLeScanner.stopScan(leScanCallback)
+    }
+}
+```
+
+<Warning>
+  Scanning for BLE devices requires the `BLUETOOTH_SCAN` permission on Android 12+ and `ACCESS_FINE_LOCATION` on earlier versions. Failing to hold these permissions causes `startScan` to throw a `SecurityException`.
+</Warning>
+
+## Connect and communicate via GATT
+
+After discovering a device, connect to its GATT server to read and write characteristics. See the [BLE developer guide](https://developer.android.com/guide/topics/connectivity/bluetooth-le#connect) for full `BluetoothGattCallback` implementation details, including:
+
+- `onConnectionStateChange` — detect when the connection is established or lost
+- `onServicesDiscovered` — enumerate available GATT services and characteristics
+- `onCharacteristicRead` — receive data read from a characteristic
+- `onCharacteristicWrite` — confirm a write operation completed
+- `onCharacteristicChanged` — receive notifications when a characteristic value changes
+
+<Tip>
+  Always call `discoverServices()` inside `onConnectionStateChange` after the state changes to `STATE_CONNECTED`. Attempting to read or write characteristics before service discovery completes will fail.
+</Tip>

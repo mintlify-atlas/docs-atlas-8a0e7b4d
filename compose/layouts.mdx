@@ -1,0 +1,294 @@
+---
+title: "Layouts"
+description: "Column, Row, Box, LazyColumn, LazyRow, LazyVerticalGrid, sticky headers, and scroll state patterns in Jetpack Compose."
+keywords: ["compose", "layout", "column", "row", "box", "lazy column", "lazy grid", "scroll"]
+---
+
+Compose provides a set of composable layout primitives that replace XML `LinearLayout`, `RecyclerView`, and other View-based containers. This page covers the most common patterns extracted from the Android Snippets `layouts/` and `lists/` directories.
+
+<Info>
+  See the [Jetpack Compose snippets overview](/compose/overview) for links to all other topic pages.
+</Info>
+
+## Basic layouts
+
+### Column
+
+`Column` stacks children vertically, similar to `LinearLayout` with `orientation="vertical"`.
+
+```kotlin
+@Composable
+fun ArtistCardColumn() {
+    Column {
+        Text("Alfred Sisley")
+        Text("3 minutes ago")
+    }
+}
+```
+
+### Row
+
+`Row` places children horizontally. Use `verticalAlignment` to center items on the cross axis.
+
+```kotlin
+@Composable
+fun ArtistCardRow(artist: Artist) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(bitmap = artist.image, contentDescription = "Artist image")
+        Column {
+            Text(artist.name)
+            Text(artist.lastSeenOnline)
+        }
+    }
+}
+```
+
+### Box
+
+`Box` overlays children on top of each other, similar to `FrameLayout`.
+
+```kotlin
+@Composable
+fun ArtistAvatar(artist: Artist) {
+    Box {
+        Image(bitmap = artist.image, contentDescription = "Artist image")
+        Icon(Icons.Filled.Check, contentDescription = "Check mark")
+    }
+}
+```
+
+### Arrangement and alignment
+
+Control child spacing and alignment with `Arrangement` and `Alignment` parameters.
+
+```kotlin
+@Composable
+fun ArtistCardArrangement(artist: Artist) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End
+    ) {
+        Image(bitmap = artist.image, contentDescription = "Artist image")
+        Column { /*...*/ }
+    }
+}
+```
+
+### Modifiers in layouts
+
+Modifiers are applied in declaration order and affect layout, drawing, and interaction.
+
+```kotlin
+@Composable
+fun ArtistCardModifiers(
+    artist: Artist,
+    onClick: () -> Unit
+) {
+    val padding = 16.dp
+    Column(
+        Modifier
+            .clickable(onClick = onClick)
+            .padding(padding)
+            .fillMaxWidth()
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) { /*...*/ }
+        Spacer(Modifier.size(padding))
+        Card(
+            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        ) { /*...*/ }
+    }
+}
+```
+
+### BoxWithConstraints
+
+Use `BoxWithConstraints` when you need to adapt content based on available size at composition time.
+
+```kotlin
+@Composable
+fun WithConstraintsComposable() {
+    BoxWithConstraints {
+        Text("My minHeight is $minHeight while my maxWidth is $maxWidth")
+    }
+}
+```
+
+### Scaffold with navigation drawer
+
+`Scaffold` provides slots for top bar, bottom bar, FAB, and content. Nest it inside `ModalNavigationDrawer` for drawer navigation.
+
+```kotlin
+@Composable
+fun HomeScreen(/*...*/) {
+    ModalNavigationDrawer(drawerContent = { /* ... */ }) {
+        Scaffold(
+            topBar = { /*...*/ }
+        ) { contentPadding ->
+            Box(Modifier.padding(contentPadding)) { }
+        }
+    }
+}
+```
+
+## Lazy lists
+
+Use lazy composables when your list is long or dynamically sized. They only compose and lay out visible items.
+
+### LazyColumn
+
+```kotlin
+@Composable
+fun MessageList(messages: List<Message>) {
+    LazyColumn {
+        items(messages) { message ->
+            MessageRow(message)
+        }
+    }
+}
+```
+
+You can mix single items with ranged items using the DSL:
+
+```kotlin
+LazyColumn {
+    // Add a single item
+    item {
+        Text(text = "First item")
+    }
+
+    // Add 5 items
+    items(5) { index ->
+        Text(text = "Item: $index")
+    }
+
+    // Add another single item
+    item {
+        Text(text = "Last item")
+    }
+}
+```
+
+### Content padding
+
+Add padding around the entire list content without clipping items during scroll.
+
+```kotlin
+LazyColumn(
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+) {
+    // ...
+}
+```
+
+### Item spacing
+
+Use `verticalArrangement` or `horizontalArrangement` to add consistent gaps between items.
+
+```kotlin
+// Vertical list
+LazyColumn(
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    // ...
+}
+
+// Horizontal list
+LazyRow(
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    // ...
+}
+```
+
+### Sticky headers
+
+Attach headers to sections with `stickyHeader`. Multiple headers are supported.
+
+```kotlin
+@Composable
+fun ContactsList(grouped: Map<Char, List<Contact>>) {
+    LazyColumn {
+        grouped.forEach { (initial, contactsForInitial) ->
+            stickyHeader {
+                CharacterHeader(initial)
+            }
+
+            items(contactsForInitial) { contact ->
+                ContactListItem(contact)
+            }
+        }
+    }
+}
+```
+
+### Scroll state
+
+Access and react to scroll position using `rememberLazyListState`.
+
+```kotlin
+@Composable
+fun MessageList(messages: List<Message>) {
+    // Remember our own LazyListState
+    val listState = rememberLazyListState()
+
+    // Provide it to LazyColumn
+    LazyColumn(state = listState) {
+        // ...
+    }
+}
+```
+
+## Lazy grids
+
+### LazyVerticalGrid — adaptive columns
+
+`GridCells.Adaptive` computes the number of columns automatically so each column is at least `minSize` wide.
+
+```kotlin
+@Composable
+fun PhotoGrid(photos: List<Photo>) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 128.dp)
+    ) {
+        items(photos) { photo ->
+            PhotoItem(photo)
+        }
+    }
+}
+```
+
+### LazyVerticalGrid — fixed columns with spacing
+
+```kotlin
+LazyVerticalGrid(
+    columns = GridCells.Fixed(2),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+    horizontalArrangement = Arrangement.spacedBy(16.dp)
+) {
+    items(photos) { item ->
+        PhotoItem(item)
+    }
+}
+```
+
+### Full-span items
+
+Span an item across all columns using `GridItemSpan(maxLineSpan)`.
+
+```kotlin
+LazyVerticalGrid(
+    columns = GridCells.Adaptive(minSize = 30.dp)
+) {
+    item(span = {
+        // LazyGridItemSpanScope: maxLineSpan
+        GridItemSpan(maxLineSpan)
+    }) {
+        CategoryCard("Fruits")
+    }
+    // ...
+}
+```
+
+<Note>
+  For staggered grids, use `LazyVerticalStaggeredGrid` with `StaggeredGridCells.Adaptive` or `StaggeredGridCells.Fixed`.
+</Note>

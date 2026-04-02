@@ -1,0 +1,174 @@
+---
+title: "Contributing"
+description: "How to file issues, submit pull requests, and follow the coding standards for Android Snippets."
+---
+
+Contributions to Android Snippets are welcome. This page covers the code of conduct, how to file issues, the pull request process, coding rules, and the CLA requirement.
+
+## Code of conduct
+
+All contributors agree to respect everyone who participates in the project — through issues, documentation updates, pull requests, code review comments, or any other activity.
+
+Communication in any Android channel (GitHub, Stack Overflow, Twitter, etc.) must be constructive. Personal attacks, trolling, harassment, and other unprofessional conduct are not acceptable.
+
+The project maintainers pledge to extend courtesy and respect to everyone regardless of gender, gender identity, sexual orientation, disability, age, race, ethnicity, religion, or level of experience, and expect the same from contributors.
+
+Maintainers may remove issues, comments, and PRs, or block accounts that violate this code of conduct. If you experience or witness unacceptable behavior, contact the maintainers at nivco@google.com.
+
+## Questions and problems
+
+Direct usage questions to [Stack Overflow](https://stackoverflow.com/questions/tagged/android) using the `android` tag. The maintainers also monitor GitHub Issues.
+
+If you think documentation is missing, open an issue using this template:
+
+```
+What are you trying to do or find out more about?
+
+Where have you looked?
+
+Where did you expect to find this information?
+```
+
+## Filing an issue
+
+Before opening a new issue, search the existing issues to avoid duplicates. If you find a bug in the source code or a mistake in the documentation that hasn't been reported, open a new issue.
+
+A useful bug report includes:
+
+- **Overview** — a non-minified stack trace if an error is thrown
+- **Motivation or use case** — why this is a bug for you
+- **Device and OS** — which devices or OS versions reproduce the problem
+- **Reproduction steps** — an unambiguous set of steps or a minimal example
+- **Related issues** — links to similar issues, if any
+- **Suggested fix** — a pointer to the relevant code if you can identify it
+
+Use this template to get started:
+
+```
+System information (OS, device, etc.):
+
+Steps to reproduce the problem:
+1.
+2.
+3.
+
+Expected result:
+
+Actual result:
+
+Code, logs, or screenshot:
+```
+
+## Submitting a pull request
+
+<Steps>
+  <Step title="Sign the CLA">
+    Sign the [Google Contributor License Agreement](https://cla.developers.google.com) before sending any pull request. No code changes can be accepted without it. The process is quick and only needs to be done once.
+  </Step>
+
+  <Step title="Search for existing pull requests">
+    Check open and closed pull requests before starting work to avoid duplicating effort.
+  </Step>
+
+  <Step title="Create a feature branch">
+    Make your changes in a dedicated branch rather than directly on `master`:
+
+    ```bash
+    git checkout -b my-fix-branch master
+    ```
+  </Step>
+
+  <Step title="Write your changes">
+    Create your patch and include appropriate test cases. Follow the [coding rules](#coding-rules) described below.
+  </Step>
+
+  <Step title="Verify the build passes">
+    Build the project locally to confirm all tests pass:
+
+    ```bash
+    ./gradlew build
+    ```
+  </Step>
+
+  <Step title="Apply code formatting">
+    Run Spotless to ensure your code meets the project's style requirements before committing:
+
+    ```bash
+    ./gradlew spotlessApply
+    ```
+  </Step>
+
+  <Step title="Commit your changes">
+    Use a descriptive commit message. The `-a` flag automatically stages edits and deletions:
+
+    ```bash
+    git commit -a
+    ```
+  </Step>
+
+  <Step title="Push your branch">
+    ```bash
+    git push origin my-fix-branch
+    ```
+  </Step>
+
+  <Step title="Open a pull request">
+    In GitHub, open a pull request targeting the `master` branch. If the maintainers request changes:
+
+    1. Make the required updates.
+    2. Rebase your branch and force-push to keep the PR up to date:
+
+    ```bash
+    git rebase master -i
+    git push origin my-fix-branch -f
+    ```
+  </Step>
+</Steps>
+
+### After your pull request is merged
+
+Once your PR is merged, you can clean up your local and remote branches:
+
+```bash
+# Delete the remote branch
+git push origin --delete my-fix-branch
+
+# Switch back to master
+git checkout master -f
+
+# Delete the local branch
+git branch -D my-fix-branch
+
+# Pull the latest changes
+git pull --ff upstream master
+```
+
+## Coding rules
+
+The project follows [Google's Android Kotlin style guide](https://android.github.io/kotlin-guides/style.html).
+
+### Formatting with Spotless and ktlint
+
+All Kotlin source files (`.kt`) and Kotlin Gradle scripts (`.kts`) are formatted automatically by [Spotless](https://github.com/diffplug/spotless) using [ktlint](https://github.com/pinterest/ktlint). The CI pipeline runs `spotlessApply` on every pull request and auto-commits any formatting fixes.
+
+To check formatting locally:
+
+```bash
+./gradlew spotlessCheck
+```
+
+To apply fixes automatically:
+
+```bash
+./gradlew spotlessApply
+```
+
+<Note>
+  A selection of ktlint rules are disabled in the root `build.gradle.kts` to accommodate patterns already present in the existing snippets. New code should still follow the Android Studio code style (`android_studio` code style profile).
+</Note>
+
+All source files must include the Apache 2.0 license header. Spotless checks for this header using the templates in the `spotless/` directory at the root of the repository.
+
+## Signing the CLA
+
+Sign the [Contributor License Agreement](https://cla.developers.google.com) before sending pull requests. This is a requirement for any code contribution to be accepted. For individual contributors, the process is a quick online form.

@@ -1,0 +1,115 @@
+---
+title: "Repository modules"
+description: "Every Gradle module in the Android Snippets repository and what it covers."
+---
+
+The Android Snippets repository is a single-root Gradle project that includes multiple application and library modules. Each module maps to one or more topics on [developer.android.com](https://developer.android.com/guide).
+
+All modules are declared in `settings.gradle.kts` at the root of the repository.
+
+## Jetpack Compose
+
+<CardGroup cols={2}>
+  <Card title=":compose:snippets" icon="palette">
+    The main Jetpack Compose module. Covers components, layouts, animations, state management, navigation, theming, and adaptive UIs.
+  </Card>
+  <Card title=":compose:recomposehighlighter" icon="eye">
+    A debug utility library that visualises recomposition counts and highlights during development.
+  </Card>
+</CardGroup>
+
+## Android platform
+
+<CardGroup cols={2}>
+  <Card title=":kotlin" icon="code">
+    General Kotlin language and Android platform snippets, including coroutines, flows, and Android-specific Kotlin APIs.
+  </Card>
+  <Card title=":datastore" icon="database">
+    Snippets for Jetpack DataStore — Preferences DataStore, Proto DataStore, multi-process DataStore, and RxJava integration.
+  </Card>
+  <Card title=":bluetoothle" icon="bluetooth">
+    Bluetooth Low Energy snippets covering scanning, connecting, reading characteristics, and communicating with BLE peripherals.
+  </Card>
+  <Card title=":identity:credentialmanager" icon="id-badge">
+    Credential Manager API snippets for passkeys, passwords, and Google Sign-In using the Jetpack Credentials library.
+  </Card>
+  <Card title=":misc" icon="layer-group">
+    Miscellaneous Android platform snippets that do not belong to a dedicated module, including Hilt dependency injection examples.
+  </Card>
+  <Card title=":views" icon="window-restore">
+    Traditional Android Views (XML layouts) snippets for topics not yet covered by the Compose module.
+  </Card>
+  <Card title=":contacts" icon="address-book">
+    Snippets for reading and writing contacts using the Android Contacts Provider APIs.
+  </Card>
+  <Card title=":playbilling" icon="credit-card">
+    Google Play Billing Library snippets covering one-time purchases, subscriptions, and purchase verification.
+  </Card>
+</CardGroup>
+
+## Wearable
+
+<CardGroup cols={2}>
+  <Card title=":wear" icon="clock">
+    Wear OS snippets including Compose for Wear OS, complications, data layer, dynamic expressions, ongoing activities, and Material 3 components.
+  </Card>
+  <Card title=":wearcompanion" icon="mobile">
+    The companion phone-side application for Wear OS data layer demos. Demonstrates sending and receiving messages with a paired watch.
+  </Card>
+  <Card title=":watchface" icon="stopwatch">
+    Watch Face Format snippets demonstrating how to define watch faces declaratively using XML-based Watch Face Format.
+  </Card>
+  <Card title=":watchfacepush:validator" icon="check-circle">
+    A command-line tool (run via `./gradlew :watchfacepush:validator:run`) that validates Watch Face Push bundles before submission.
+  </Card>
+</CardGroup>
+
+## Android TV
+
+<CardGroup cols={2}>
+  <Card title=":tv" icon="tv">
+    Android TV and Google TV snippets using Compose for TV, including navigation, focus handling, and TV Material 3 components.
+  </Card>
+</CardGroup>
+
+## Android XR
+
+<CardGroup cols={2}>
+  <Card title=":xr" icon="cube">
+    Android XR snippets covering Jetpack SceneCore, ARCore for XR, projected environments, Glimmer rendering, and spatial UI with Jetpack Compose.
+  </Card>
+</CardGroup>
+
+## Kotlin Multiplatform
+
+<CardGroup cols={2}>
+  <Card title=":kmp:androidApp" icon="android">
+    The Android application entry point for the KMP sample. Hosts the shared KMP module and demonstrates Android-specific integration.
+  </Card>
+  <Card title=":kmp:shared" icon="share-nodes">
+    A Kotlin Multiplatform library module with shared business logic targeting Android and iOS. Demonstrates expect/actual declarations and shared coroutines.
+  </Card>
+</CardGroup>
+
+## Module summary table
+
+| Gradle path | Type | Description |
+|---|---|---|
+| `:bluetoothle` | Application | Bluetooth Low Energy scanning and connection |
+| `:compose:recomposehighlighter` | Library | Recomposition debug utility |
+| `:compose:snippets` | Application | Jetpack Compose UI and architecture patterns |
+| `:contacts` | Application | Android Contacts Provider |
+| `:datastore` | Application | Jetpack DataStore (Preferences and Proto) |
+| `:identity:credentialmanager` | Application | Credential Manager / passkeys |
+| `:kmp:androidApp` | Application | KMP Android host app |
+| `:kmp:shared` | KMP Library | Shared Kotlin Multiplatform logic |
+| `:kotlin` | Application | Kotlin language and platform APIs |
+| `:misc` | Application | Miscellaneous platform snippets |
+| `:playbilling` | Application | Google Play Billing Library |
+| `:tv` | Application | Android TV / Google TV with Compose |
+| `:views` | Application | Traditional Android Views |
+| `:watchface` | Application | Watch Face Format |
+| `:watchfacepush:validator` | Application | Watch Face Push bundle validator |
+| `:wear` | Application | Wear OS with Compose for Wear OS |
+| `:wearcompanion` | Application | Wear OS data layer phone companion |
+| `:xr` | Application | Android XR (ARCore, SceneCore, spatial UI) |

@@ -1,80 +1,119 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick start"
+description: "Clone the Android Snippets repository and build your first module in minutes."
 ---
 
-## Get started in three steps
+Android Snippets is built as a standard multi-module Android project. You need Android Studio and a JDK to get started.
 
-Get your documentation site running locally and make your first customization.
+<Note>
+  Android Studio is the recommended IDE. It handles Gradle sync, emulator management, and device deployment automatically.
+</Note>
 
-### Step 1: Set up your local environment
+## Prerequisites
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+- [Android Studio](https://developer.android.com/studio) (Ladybug or later recommended)
+- JDK 17 or later (Android Studio bundles a suitable JDK)
+- An Android device or emulator running API 24 or later
 
-### Step 2: Deploy your changes
+## Set up and build
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/android/snippets.git
+    cd snippets
+    ```
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Open in Android Studio">
+    Launch Android Studio, choose **Open**, and select the `snippets` directory. Android Studio will detect the root `settings.gradle.kts` and sync all Gradle modules automatically.
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    <Tip>
+      Wait for the initial Gradle sync to finish before running any tasks. You can monitor progress in the **Build** tool window at the bottom of the IDE.
+    </Tip>
+  </Step>
 
-### Step 3: Go live
+  <Step title="Build a module">
+    You can build any module from the command line using the Gradle wrapper. For example, to build the Jetpack Compose snippets module in debug mode:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash
+    ./gradlew :compose:snippets:assembleDebug
+    ```
+
+    To build all modules at once:
+
+    ```bash
+    ./gradlew build
+    ```
+
+    Other common per-module commands:
+
+    ```bash
+    # Build the Bluetooth LE module
+    ./gradlew :bluetoothle:assembleDebug
+
+    # Build the DataStore module
+    ./gradlew :datastore:assembleDebug
+
+    # Build the Wear OS module
+    ./gradlew :wear:assembleDebug
+
+    # Build the Android XR module
+    ./gradlew :xr:assembleDebug
+
+    # Build the Kotlin Multiplatform Android app
+    ./gradlew :kmp:androidApp:assembleDebug
+    ```
+  </Step>
+
+  <Step title="Run a module on a device or emulator">
+    To install and launch a module on a connected device or running emulator, use the `installDebug` task:
+
+    ```bash
+    ./gradlew :compose:snippets:installDebug
+    ```
+
+    You can also run directly from Android Studio by selecting the module in the **Run configuration** dropdown and pressing **Run**.
+  </Step>
+
+  <Step title="Run the tests">
+    To run unit and instrumented tests for a specific module:
+
+    ```bash
+    # Unit tests
+    ./gradlew :compose:snippets:test
+
+    # Instrumented tests (requires a connected device or emulator)
+    ./gradlew :compose:snippets:connectedAndroidTest
+    ```
+  </Step>
+</Steps>
+
+## Check code formatting
+
+The project uses [Spotless](https://github.com/diffplug/spotless) with ktlint to enforce consistent code style. Run the following before committing your changes:
+
+```bash
+# Check for formatting issues
+./gradlew spotlessCheck
+
+# Auto-fix formatting issues
+./gradlew spotlessApply
+```
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Repository modules" icon="folder-tree" href="/structure/modules">
+    Understand what each Gradle module covers and where to find specific snippets.
+  </Card>
+  <Card title="Build setup" icon="gear" href="/structure/build-setup">
+    Learn about the Gradle version catalog, AGP configuration, and CI pipeline.
+  </Card>
+  <Card title="Contributing" icon="code-pull-request" href="/contributing">
+    Add new snippets or fix existing ones by following the contribution guide.
+  </Card>
+  <Card title="Introduction" icon="book-open" href="/introduction">
+    Read the project overview to understand how snippets map to documentation topics.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

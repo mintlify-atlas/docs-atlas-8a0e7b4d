@@ -1,0 +1,177 @@
+---
+title: "Android TV"
+description: "Build Android TV apps with Compose for TV, including carousels, content browsers, and horizontal scrolling rows."
+keywords: ["android tv", "compose for tv", "tv material3", "carousel", "catalog browser", "leanback", "d-pad"]
+---
+
+This page covers UI patterns for Android TV using Compose for TV (`androidx.tv.material3`). The examples come from a movies browsing app that demonstrates carousels, vertical content sections, and horizontal item rows.
+
+## Data model
+
+The TV snippets use a simple two-layer data model: a list of `Section` objects, each holding a title and a list of `Movie` items:
+
+```kotlin
+data class Section(val title: String, val movieList: List<Movie>)
+data class Movie(
+    val title: String,
+    val description: String,
+    val thumbnailUrl: String,
+    val backgroundImageUrl: String
+)
+```
+
+## Featured carousel
+
+The top of the screen shows a full-width `Carousel` that cycles through featured content. Each slide displays a full-bleed background image with an overlaid title:
+
+```kotlin
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun FeaturedCarousel(
+    featuredContentList: List<Movie>,
+    modifier: Modifier = Modifier,
+) {
+    Carousel(
+        itemCount = featuredContentList.size,
+        modifier = modifier,
+    ) { index ->
+        val content = featuredContentList[index]
+        Box {
+            AsyncImage(
+                model = content.backgroundImageUrl,
+                contentDescription = content.description,
+                placeholder = painterResource(id = R.drawable.movie_placeholder),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Text(
+                text = content.title,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    color = androidx.compose.ui.graphics.Color.White
+                ),
+                modifier = Modifier
+                    .padding(16.dp)
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
+                    .padding(8.dp)
+            )
+        }
+    }
+}
+```
+
+<Note>
+`Carousel` is an `@ExperimentalTvMaterial3Api` API. Annotate the call site with `@OptIn(ExperimentalTvMaterial3Api::class)` or suppress the warning in your Gradle configuration.
+</Note>
+
+## Catalog browser
+
+Below the carousel, a `LazyColumn` renders one row per content section. This vertical layout lets users scroll through categories with D-pad down/up:
+
+```kotlin
+@Composable
+fun CatalogBrowser(
+    sectionList: List<Section>,
+    modifier: Modifier = Modifier,
+    onItemSelected: (Movie) -> Unit = {},
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        items(sectionList) { section ->
+            SectionRow(section, onItemSelected = onItemSelected)
+        }
+    }
+}
+```
+
+Each section renders a headline and a horizontal row of movie cards:
+
+```kotlin
+@Composable
+fun SectionRow(
+    section: Section,
+    modifier: Modifier = Modifier,
+    onItemSelected: (Movie) -> Unit = {},
+) {
+    Text(
+        text = section.title,
+        style = MaterialTheme.typography.headlineSmall,
+    )
+    MovieCatalog(
+        section.movieList,
+        onClick = { movie -> onItemSelected(movie) },
+        modifier
+    )
+}
+```
+
+## Horizontal content rows
+
+A `LazyRow` scrolls items left and right within a section. Users navigate between items using D-pad left/right:
+
+```kotlin
+@Composable
+fun MovieCatalog(
+    movies: List<Movie>,
+    onClick: (Movie) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(movies) { movie ->
+            MovieCard(
+                movie = movie,
+                onClick = { onClick(movie) }
+            )
+        }
+    }
+}
+```
+
+## Movie card
+
+Each item is a `Card` that loads its poster image asynchronously using Coil's `AsyncImage`:
+
+```kotlin
+@Composable
+fun MovieCard(
+    movie: Movie,
+    modifier: Modifier = Modifier,
+    onClick: (Movie) -> Unit = {},
+) {
+    Card(
+        modifier = modifier,
+        onClick = { onClick(movie) }
+    ) {
+        AsyncImage(
+            model = movie.thumbnailUrl,
+            contentDescription = movie.title,
+        )
+    }
+}
+```
+
+## Putting it together
+
+The activity composes the carousel and catalog browser in a `Column` inside a `Scaffold`:
+
+```kotlin
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    setContent {
+        Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+            Column {
+                FeaturedCarousel(FEATURED)
+                CatalogBrowser(SECTIONS, Modifier.padding(padding))
+            }
+        }
+    }
+}
+```
+
+<Tip>
+On TV, focus management is driven by the D-pad. `LazyColumn` and `LazyRow` handle directional focus traversal automatically. If you need to customize focus order or trap focus within a region, use `FocusRequester` and `Modifier.focusProperties` from the standard Compose focus APIs.
+</Tip>

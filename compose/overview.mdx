@@ -1,0 +1,63 @@
+---
+title: "Jetpack Compose snippets"
+description: "Real code snippets for building Android UIs with Jetpack Compose and Material 3."
+keywords: ["jetpack compose", "android", "material 3", "composable", "kotlin"]
+---
+
+This module collects working Kotlin snippets for Jetpack Compose drawn directly from the [Android Snippets](https://github.com/android/snippets) repository. Each page covers a focused topic and shows real `@Composable` function signatures you can copy into your own projects.
+
+## What's covered
+
+<CardGroup cols={2}>
+  <Card title="UI components" icon="grid-2" href="/compose/components">
+    Material 3 components including buttons, cards, chips, dialogs, app bars, and floating action buttons.
+  </Card>
+  <Card title="Layouts" icon="table-columns" href="/compose/layouts">
+    Column, Row, Box, LazyColumn, LazyRow, LazyVerticalGrid, and sticky headers.
+  </Card>
+  <Card title="Animations" icon="sparkles" href="/compose/animations">
+    AnimatedVisibility, AnimatedContent, animate*AsState, Crossfade, and transition APIs.
+  </Card>
+  <Card title="State management" icon="database" href="/compose/state">
+    remember, mutableStateOf, state hoisting, rememberSaveable, and ViewModel integration.
+  </Card>
+  <Card title="Navigation" icon="map" href="/compose/navigation">
+    NavHost, NavController, typed destinations, and the navigation component for Compose.
+  </Card>
+  <Card title="Adaptive layouts" icon="mobile-screen" href="/compose/adaptive-layouts">
+    NavigationSuiteScaffold, ListDetailPaneScaffold, SupportingPaneScaffold, and window size classes.
+  </Card>
+  <Card title="Views interop" icon="layer-group" href="/compose/interop">
+    AndroidView, ComposeView, AndroidFragment, and migration patterns from View-based UIs.
+  </Card>
+</CardGroup>
+
+## Module structure
+
+The snippets live under:
+
+```
+compose/snippets/src/main/java/com/example/compose/snippets/
+├── components/       # Material 3 UI components
+├── layouts/          # Layout primitives and ConstraintLayout
+├── animations/       # Animation APIs
+├── state/            # State and state hoisting
+├── sideeffects/      # LaunchedEffect, DisposableEffect, SideEffect
+├── navigation/       # Navigation Compose
+├── adaptivelayouts/  # Adaptive and responsive layouts
+├── interop/          # Views ↔ Compose interop and migration
+├── lists/            # LazyColumn, LazyRow, LazyGrid
+├── text/             # Text composable
+├── images/           # Image and graphics
+├── graphics/         # Canvas and drawing APIs
+├── modifiers/        # Custom and built-in modifiers
+├── lifecycle/        # Lifecycle-aware composables
+├── architecture/     # ViewModel and app architecture
+├── designsystems/    # Custom design systems
+├── semantics/        # Accessibility and semantics
+└── glance/           # Glance widget snippets
+```
+
+<Note>
+  All snippets use the **Material 3** (`androidx.compose.material3`) library. Make sure your project includes the `material3` dependency before copying examples.
+</Note>

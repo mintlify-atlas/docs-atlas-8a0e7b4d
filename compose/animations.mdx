@@ -1,0 +1,367 @@
+---
+title: "Animations"
+description: "AnimatedVisibility, AnimatedContent, animate*AsState, Crossfade, and Transition APIs for Jetpack Compose."
+keywords: ["compose", "animation", "animated visibility", "animated content", "transition", "crossfade"]
+---
+
+Compose ships a rich animation system. Most use cases can be covered by the high-level APIs (`AnimatedVisibility`, `AnimatedContent`, `animate*AsState`), while `Transition` and `Animatable` give you fine-grained control for complex sequences.
+
+<Info>
+  All examples below are extracted from the Android Snippets `animations/` directory. Return to the [overview](/compose/overview) for other topics.
+</Info>
+
+## AnimatedVisibility
+
+`AnimatedVisibility` animates the appearance and disappearance of content. Compose removes the item from the composition once the exit animation finishes.
+
+```kotlin
+@Composable
+fun AnimatedVisibilitySample() {
+    var editable by remember { mutableStateOf(true) }
+    AnimatedVisibility(visible = editable) {
+        Text(text = "Edit")
+    }
+}
+```
+
+### Custom enter and exit transitions
+
+Combine transition specs with `+` to layer multiple effects.
+
+```kotlin
+@Composable
+fun AnimatedVisibilityWithEnterAndExit() {
+    var visible by remember { mutableStateOf(true) }
+    val density = LocalDensity.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically {
+            // Slide in from 40 dp from the top.
+            with(density) { -40.dp.roundToPx() }
+        } + expandVertically(
+            // Expand from the top.
+            expandFrom = Alignment.Top
+        ) + fadeIn(
+            // Fade in with the initial alpha of 0.3f.
+            initialAlpha = 0.3f
+        ),
+        exit = slideOutVertically() + shrinkVertically() + fadeOut()
+    ) {
+        Text(
+            "Hello",
+            Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+        )
+    }
+}
+```
+
+### MutableTransitionState
+
+Use `MutableTransitionState` to start animations immediately on composition or to observe the current animation state.
+
+```kotlin
+@Composable
+fun AnimatedVisibilityMutable() {
+    // Create a MutableTransitionState<Boolean> for the AnimatedVisibility.
+    val state = remember {
+        MutableTransitionState(false).apply {
+            // Start the animation immediately.
+            targetState = true
+        }
+    }
+    Column {
+        AnimatedVisibility(visibleState = state) {
+            Text(text = "Hello, world!")
+        }
+
+        // Use the MutableTransitionState to know the current animation state.
+        Text(
+            text = when {
+                state.isIdle && state.currentState -> "Visible"
+                !state.isIdle && state.currentState -> "Disappearing"
+                state.isIdle && !state.currentState -> "Invisible"
+                else -> "Appearing"
+            }
+        )
+    }
+}
+```
+
+### Animating children independently
+
+Inside the `AnimatedVisibility` scope you can call `animateEnterExit` on individual children to give them different animations from the parent.
+
+```kotlin
+@Composable
+fun AnimatedVisibilityAnimateEnterExitChildren() {
+    var visible by remember { mutableStateOf(true) }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut()
+    ) {
+        // Fade in/out the background and the foreground.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.DarkGray)
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .animateEnterExit(
+                        // Slide in/out the inner box.
+                        enter = slideInVertically(),
+                        exit = slideOutVertically()
+                    )
+                    .sizeIn(minWidth = 256.dp, minHeight = 64.dp)
+                    .background(Color.Red)
+            ) {
+                // Content of the notification…
+            }
+        }
+    }
+}
+```
+
+## animate*AsState
+
+`animate*AsState` is the simplest animation API. Pass a target value and Compose smoothly transitions the current value toward it on each recomposition.
+
+### Alpha
+
+```kotlin
+@Composable
+fun AnimateAsStateSimple() {
+    var enabled by remember { mutableStateOf(true) }
+
+    val animatedAlpha: Float by animateFloatAsState(
+        if (enabled) 1f else 0.5f,
+        label = "alpha"
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = animatedAlpha }
+            .background(Color.Red)
+    )
+}
+```
+
+### Color
+
+```kotlin
+val animatedColor by animateColorAsState(
+    if (animateBackgroundColor) colorGreen else colorBlue,
+    label = "color"
+)
+Column(
+    modifier = Modifier.drawBehind {
+        drawRect(animatedColor)
+    }
+) {
+    // your composable here
+}
+```
+
+### Padding
+
+```kotlin
+@Composable
+fun AnimatePadding() {
+    var toggled by remember { mutableStateOf(false) }
+    val animatedPadding by animateDpAsState(
+        if (toggled) 0.dp else 20.dp,
+        label = "padding"
+    )
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .fillMaxSize()
+            .padding(animatedPadding)
+            .background(Color(0xff53D9A1))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                toggled = !toggled
+            }
+    )
+}
+```
+
+### Size change
+
+Use `animateContentSize()` as a modifier to smoothly animate size changes without specifying exact target dimensions.
+
+```kotlin
+@Composable
+fun AnimateSizeChange() {
+    var expanded by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .background(colorBlue)
+            .animateContentSize()
+            .height(if (expanded) 400.dp else 200.dp)
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                expanded = !expanded
+            }
+    )
+}
+```
+
+## AnimatedContent
+
+`AnimatedContent` animates between different composable states when `targetState` changes.
+
+### Simple counter
+
+```kotlin
+@Composable
+fun AnimatedContentSimple() {
+    Row {
+        var count by remember { mutableIntStateOf(0) }
+        Button(onClick = { count++ }) {
+            Text("Add")
+        }
+        AnimatedContent(
+            targetState = count,
+            label = "animated content"
+        ) { targetCount ->
+            // Make sure to use `targetCount`, not `count`.
+            Text(text = "Count: $targetCount")
+        }
+    }
+}
+```
+
+### Custom transition spec
+
+Use `transitionSpec` to set different enter/exit animations based on the direction of change.
+
+```kotlin
+@Composable
+fun AnimatedContentTransitionSpec(count: Int) {
+    AnimatedContent(
+        targetState = count,
+        transitionSpec = {
+            // Compare the incoming number with the previous number.
+            if (targetState > initialState) {
+                // If the target number is larger, it slides up and fades in
+                // while the initial (smaller) number slides up and fades out.
+                slideInVertically { height -> height } + fadeIn() togetherWith
+                    slideOutVertically { height -> -height } + fadeOut()
+            } else {
+                // If the target number is smaller, it slides down and fades in
+                // while the initial number slides down and fades out.
+                slideInVertically { height -> -height } + fadeIn() togetherWith
+                    slideOutVertically { height -> height } + fadeOut()
+            }.using(
+                // Disable clipping since the faded slide-in/out should
+                // be displayed out of bounds.
+                SizeTransform(clip = false)
+            )
+        }, label = "animated content"
+    ) { targetCount ->
+        Text(text = "$targetCount")
+    }
+}
+```
+
+### Expand/collapse with SizeTransform
+
+```kotlin
+@Composable
+fun AnimatedContentSizeTransform() {
+    var expanded by remember { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.primary,
+        onClick = { expanded = !expanded }
+    ) {
+        AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(150, 150)) togetherWith
+                    fadeOut(animationSpec = tween(150)) using
+                    SizeTransform { initialSize, targetSize ->
+                        if (targetState) {
+                            keyframes {
+                                // Expand horizontally first.
+                                IntSize(targetSize.width, initialSize.height) at 150
+                                durationMillis = 300
+                            }
+                        } else {
+                            keyframes {
+                                // Shrink vertically first.
+                                IntSize(initialSize.width, targetSize.height) at 150
+                                durationMillis = 300
+                            }
+                        }
+                    }
+            }, label = "size transform"
+        ) { targetExpanded ->
+            if (targetExpanded) {
+                Expanded()
+            } else {
+                ContentIcon()
+            }
+        }
+    }
+}
+```
+
+## Crossfade
+
+Use `Crossfade` when you want a simple fade between two composable states without complex transition specs.
+
+```kotlin
+@Composable
+fun CrossfadeSimple() {
+    var currentPage by remember { mutableStateOf("A") }
+    Crossfade(targetState = currentPage, label = "cross fade") { screen ->
+        when (screen) {
+            "A" -> Text("Page A")
+            "B" -> Text("Page B")
+        }
+    }
+}
+```
+
+## Transition
+
+`updateTransition` lets you animate multiple properties in sync, keyed off the same state machine.
+
+```kotlin
+@Composable
+fun AnimatedVisibilityTransition() {
+    var visible by remember { mutableStateOf(true) }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut()
+    ) { // this: AnimatedVisibilityScope
+        // Use AnimatedVisibilityScope#transition to add a custom animation
+        // to the AnimatedVisibility.
+        val background by transition.animateColor(label = "color") { state ->
+            if (state == EnterExitState.Visible) Color.Blue else Color.Gray
+        }
+        Box(
+            modifier = Modifier
+                .size(128.dp)
+                .background(background)
+        )
+    }
+}
+```
+
+<Tip>
+  Prefer `animate*AsState` for single-value animations and `updateTransition` or `AnimatedContent` when multiple properties must animate together.
+</Tip>

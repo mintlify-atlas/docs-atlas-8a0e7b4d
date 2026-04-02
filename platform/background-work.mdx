@@ -1,0 +1,173 @@
+---
+title: "Background work & AI"
+description: "Wake locks, background task APIs, Gemini AI integration, and App Functions for Android."
+keywords: ["background work", "wake lock", "PowerManager", "WakeLock", "WorkManager", "Gemini", "Firebase AI", "App Functions"]
+---
+
+The `:misc` module covers miscellaneous Android platform snippets including background work primitives, on-device AI with Gemini, and App Functions for agentic Android apps.
+
+<Note>
+  For scheduling deferrable, guaranteed background tasks (such as syncing data or uploading logs), use [WorkManager](https://developer.android.com/topic/libraries/architecture/workmanager). Wake locks are a lower-level primitive for time-sensitive work that must complete before the device sleeps.
+</Note>
+
+## Wake locks
+
+A wake lock prevents the CPU from sleeping while a critical section of work runs. Misusing wake locks is a common cause of battery drain — always hold them for the shortest time possible and always release them when done.
+
+<Warning>
+  Wake locks must be released explicitly. A lock acquired without a timeout that is never released will prevent the device from sleeping indefinitely.
+</Warning>
+
+### Acquire a wake lock
+
+Obtain a `PowerManager` from the system, create a `PARTIAL_WAKE_LOCK`, and call `acquire` with a timeout:
+
+<Tabs>
+  <Tab title="Kotlin">
+    ```kotlin
+    val WAKELOCK_TIMEOUT = 10 * 60 * 1000L // 10 minutes
+
+    val wakeLock: PowerManager.WakeLock =
+        (getSystemService(POWER_SERVICE) as PowerManager).run {
+            newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyClassName::MyWakelockTag").apply {
+                acquire(WAKELOCK_TIMEOUT)
+            }
+        }
+    ```
+  </Tab>
+  <Tab title="Java">
+    ```java
+    final long WAKELOCK_TIMEOUT = 10 * 60 * 1000L; // 10 minutes
+
+    PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+    PowerManager.WakeLock wakeLock =
+            powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MyClassName::MyWakelockTag");
+    wakeLock.acquire(WAKELOCK_TIMEOUT);
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  Always pass a timeout to `acquire(long timeout)`. This ensures the lock is released automatically even if your code throws an unexpected exception or is killed before reaching the `release()` call.
+</Tip>
+
+### Release a wake lock
+
+Wrap the work in a `try/finally` block to guarantee the lock is released even when an exception is thrown:
+
+<Tabs>
+  <Tab title="Kotlin">
+    ```kotlin
+    @Throws(MyException::class)
+    fun doSomethingAndRelease() {
+        wakeLock.apply {
+            try {
+                acquire(WAKELOCK_TIMEOUT)
+                doTheWork()
+            } finally {
+                release()
+            }
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Java">
+    ```java
+    void doSomethingAndRelease() throws MyException {
+        try {
+            wakeLock.acquire(WAKELOCK_TIMEOUT);
+            doTheWork();
+        } finally {
+            wakeLock.release();
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Choosing the right background API
+
+| Use case | Recommended API |
+|---|---|
+| Guaranteed deferrable work (network sync, log upload) | WorkManager |
+| Immediate short-lived async work | Kotlin coroutines |
+| Foreground service with user-visible notification | `Service` + `startForeground` |
+| Keep CPU awake during critical section | `PowerManager.WakeLock` |
+
+For most background use cases, WorkManager is the recommended solution. It handles device restarts, constraints (network, charging), and retries automatically.
+
+## Gemini AI integration
+
+The `:misc` module includes snippets for integrating Gemini models into your Android app via the Firebase AI SDK (`com.google.firebase:firebase-ai`).
+
+### Text generation
+
+Initialize a `GenerativeModel` using `Firebase.ai` and call `generateContent`:
+
+```kotlin
+// For Vertex AI, use `backend = GenerativeBackend.vertexAI()`
+val model = Firebase.ai(backend = GenerativeBackend.googleAI())
+    .generativeModel("gemini-2.5-flash")
+
+val response = model.generateContent("Write a story about a magic backpack")
+val output = response.text
+```
+
+### Multimodal input
+
+Pass both an image and text to the model using the `content` DSL:
+
+```kotlin
+scope.launch {
+    val response = model.generateContent(
+        content {
+            image(bitmap)
+            text("what is the object in the picture?")
+        }
+    )
+}
+```
+
+<Note>
+  For image generation, use the `gemini-2.5-flash-image-preview` model and configure `responseModalities` to include `ResponseModality.IMAGE`.
+</Note>
+
+## App Functions
+
+App Functions lets AI agents invoke capabilities in your app. Annotate suspension functions with `@AppFunction` to expose them to the Android system:
+
+```kotlin
+class NoteFunctions(
+    private val noteRepository: NoteRepository
+) {
+    /**
+     * Lists all available notes.
+     *
+     * @param appFunctionContext The context in which the AppFunction is executed.
+     */
+    @AppFunction(isDescribedByKDoc = true)
+    suspend fun listNotes(appFunctionContext: AppFunctionContext): List<Note>? {
+        return noteRepository.appNotes.ifEmpty { null }?.toList()
+    }
+
+    /**
+     * Adds a new note to the app.
+     *
+     * @param appFunctionContext The context in which the AppFunction is executed.
+     * @param title The title of the note.
+     * @param content The note's content.
+     */
+    @AppFunction(isDescribedByKDoc = true)
+    suspend fun createNote(
+        appFunctionContext: AppFunctionContext,
+        title: String,
+        content: String
+    ): Note {
+        return noteRepository.createNote(title, content)
+    }
+}
+```
+
+<Tip>
+  Setting `isDescribedByKDoc = true` lets the system infer parameter descriptions from your KDoc comments, reducing the amount of annotation boilerplate you need to write.
+</Tip>

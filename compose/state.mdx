@@ -1,0 +1,414 @@
+---
+title: "State management"
+description: "remember, mutableStateOf, state hoisting, rememberSaveable, side effects, and ViewModel integration in Jetpack Compose."
+keywords: ["compose", "state", "remember", "mutableStateOf", "state hoisting", "LaunchedEffect", "DisposableEffect", "ViewModel"]
+---
+
+State in Compose drives recomposition. Understanding where state lives, how it flows, and when to hoist it is essential for building correct and maintainable UIs.
+
+<Info>
+  See the [Jetpack Compose snippets overview](/compose/overview) for links to all other topic pages.
+</Info>
+
+## remember and mutableStateOf
+
+`remember` retains a value across recompositions. `mutableStateOf` creates an observable state holder that triggers recomposition when its value changes.
+
+```kotlin
+@Composable
+fun HelloContent() {
+    Column(modifier = Modifier.padding(16.dp)) {
+        var name by remember { mutableStateOf("") }
+        if (name.isNotEmpty()) {
+            Text(
+                text = "Hello, $name!",
+                modifier = Modifier.padding(bottom = 8.dp),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Name") }
+        )
+    }
+}
+```
+
+### remember with keys
+
+Pass a key to `remember` so the computation re-runs when the key changes.
+
+```kotlin
+@Composable
+private fun BackgroundBanner(
+    @DrawableRes avatarRes: Int,
+    modifier: Modifier = Modifier,
+    res: Resources = LocalContext.current.resources
+) {
+    val brush = remember(key1 = avatarRes) {
+        ShaderBrush(
+            BitmapShader(
+                ImageBitmap.imageResource(res, avatarRes).asAndroidBitmap(),
+                Shader.TileMode.REPEAT,
+                Shader.TileMode.REPEAT
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier.background(brush)
+    ) {
+        /* ... */
+    }
+}
+```
+
+## State hoisting
+
+State hoisting moves state up to a caller so that a composable becomes stateless. This makes the composable more reusable and easier to test.
+
+```kotlin
+@Composable
+fun HelloScreen() {
+    var name by rememberSaveable { mutableStateOf("") }
+
+    HelloContent(name = name, onNameChange = { name = it })
+}
+
+@Composable
+fun HelloContent(name: String, onNameChange: (String) -> Unit) {
+    Column(modifier = Modifier.padding(16.dp)) {
+        Text(
+            text = "Hello, $name",
+            modifier = Modifier.padding(bottom = 8.dp),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        OutlinedTextField(
+            value = name,
+            onValueChange = onNameChange,
+            label = { Text("Name") }
+        )
+    }
+}
+```
+
+### Hoisting within a composable hierarchy
+
+When multiple composables share the same state, hoist it to their lowest common ancestor.
+
+```kotlin
+@Composable
+private fun ConversationScreen(/*...*/) {
+    val scope = rememberCoroutineScope()
+
+    val lazyListState = rememberLazyListState() // State hoisted to the ConversationScreen
+
+    MessagesList(messages, lazyListState) // Reuse same state in MessageList
+
+    UserInput(
+        onMessageSent = { // Apply UI logic to lazyListState
+            scope.launch {
+                lazyListState.scrollToItem(0)
+            }
+        },
+    )
+}
+
+@Composable
+private fun MessagesList(
+    messages: List<Message>,
+    lazyListState: LazyListState = rememberLazyListState() // LazyListState has a default value
+) {
+    LazyColumn(
+        state = lazyListState // Pass hoisted state to LazyColumn
+    ) {
+        items(messages, key = { message -> message.id }) { item ->
+            Message(/*...*/)
+        }
+    }
+
+    val scope = rememberCoroutineScope()
+
+    JumpToBottom(onClicked = {
+        scope.launch {
+            lazyListState.scrollToItem(0) // UI logic being applied to lazyListState
+        }
+    })
+}
+```
+
+### Hoisting to a ViewModel
+
+For screen-level state, hoist to a `ViewModel`. Expose state as `StateFlow` and collect it with `collectAsStateWithLifecycle`.
+
+```kotlin
+class ConversationViewModel(
+    channelId: String,
+    messagesRepository: MessagesRepository
+) : ViewModel() {
+
+    val messages = messagesRepository
+        .getLatestMessages(channelId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    // Business logic
+    fun sendMessage(message: Message) { /* ... */ }
+}
+```
+
+```kotlin
+@Composable
+private fun ConversationScreen(
+    conversationViewModel: ConversationViewModel = viewModel()
+) {
+    val messages by conversationViewModel.messages.collectAsStateWithLifecycle()
+
+    ConversationScreen(
+        messages = messages,
+        onSendMessage = { message: Message -> conversationViewModel.sendMessage(message) }
+    )
+}
+
+@Composable
+private fun ConversationScreen(
+    messages: List<Message>,
+    onSendMessage: (Message) -> Unit
+) {
+    MessagesList(messages, onSendMessage)
+    /* ... */
+}
+```
+
+## rememberSaveable
+
+`rememberSaveable` survives configuration changes and process death by saving state to the saved instance state bundle.
+
+```kotlin
+var name by rememberSaveable { mutableStateOf("") }
+```
+
+### Custom savers
+
+For types that are not natively saveable, provide a `mapSaver` or `listSaver`.
+
+```kotlin
+data class City(val name: String, val country: String)
+
+val CitySaver = run {
+    val nameKey = "Name"
+    val countryKey = "Country"
+    mapSaver(
+        save = { mapOf(nameKey to it.name, countryKey to it.country) },
+        restore = { City(it[nameKey] as String, it[countryKey] as String) }
+    )
+}
+
+@Composable
+fun CityScreen() {
+    var selectedCity = rememberSaveable(stateSaver = CitySaver) {
+        mutableStateOf(City("Madrid", "Spain"))
+    }
+}
+```
+
+## Side effects
+
+Use effect APIs to interact with the outside world in a controlled, lifecycle-aware way.
+
+### LaunchedEffect
+
+Runs a suspend block tied to the composition. Restarts when the key changes.
+
+```kotlin
+@Composable
+fun MyScreen() {
+    // Allow the pulse rate to be configured, so it can be sped up if the user is running
+    // out of time
+    var pulseRateMs by remember { mutableLongStateOf(3000L) }
+    val alpha = remember { Animatable(1f) }
+    LaunchedEffect(pulseRateMs) { // Restart the effect when the pulse rate changes
+        while (isActive) {
+            delay(pulseRateMs) // Pulse the alpha every pulseRateMs to alert the user
+            alpha.animateTo(0f)
+            alpha.animateTo(1f)
+        }
+    }
+}
+```
+
+### rememberCoroutineScope
+
+Use `rememberCoroutineScope` when you need to launch coroutines from event handlers outside a composable's body.
+
+```kotlin
+@Composable
+fun MoviesScreen(snackbarHostState: SnackbarHostState) {
+
+    // Creates a CoroutineScope bound to the MoviesScreen's lifecycle
+    val scope = rememberCoroutineScope()
+
+    Scaffold(
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState)
+        }
+    ) { contentPadding ->
+        Column(Modifier.padding(contentPadding)) {
+            Button(
+                onClick = {
+                    // Create a new coroutine in the event handler to show a snackbar
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Something happened!")
+                    }
+                }
+            ) {
+                Text("Press me")
+            }
+        }
+    }
+}
+```
+
+### rememberUpdatedState
+
+Capture the latest value of a lambda inside a long-lived effect without restarting the effect.
+
+```kotlin
+@Composable
+fun LandingScreen(onTimeout: () -> Unit) {
+
+    // This will always refer to the latest onTimeout function that
+    // LandingScreen was recomposed with
+    val currentOnTimeout by rememberUpdatedState(onTimeout)
+
+    // Create an effect that matches the lifecycle of LandingScreen.
+    // If LandingScreen recomposes, the delay shouldn't start again.
+    LaunchedEffect(true) {
+        delay(SplashWaitTimeMillis)
+        currentOnTimeout()
+    }
+
+    /* Landing screen content */
+}
+```
+
+### DisposableEffect
+
+Use `DisposableEffect` for effects that need cleanup when the composition leaves or the key changes.
+
+```kotlin
+@Composable
+fun HomeScreen(
+    lifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current,
+    onStart: () -> Unit, // Send the 'started' analytics event
+    onStop: () -> Unit  // Send the 'stopped' analytics event
+) {
+    // Safely update the current lambdas when a new one is provided
+    val currentOnStart by rememberUpdatedState(onStart)
+    val currentOnStop by rememberUpdatedState(onStop)
+
+    // If `lifecycleOwner` changes, dispose and reset the effect
+    DisposableEffect(lifecycleOwner) {
+        // Create an observer that triggers our remembered callbacks
+        // for sending analytics events
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                currentOnStart()
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                currentOnStop()
+            }
+        }
+
+        // Add the observer to the lifecycle
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        // When the effect leaves the Composition, remove the observer
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    /* Home screen content */
+}
+```
+
+### SideEffect
+
+`SideEffect` runs after every successful recomposition to publish Compose state to non-Compose code.
+
+```kotlin
+@Composable
+fun rememberFirebaseAnalytics(user: User): FirebaseAnalytics {
+    val analytics: FirebaseAnalytics = remember {
+        FirebaseAnalytics()
+    }
+
+    // On every successful composition, update FirebaseAnalytics with
+    // the userType from the current User, ensuring that future analytics
+    // events have this metadata attached
+    SideEffect {
+        analytics.setUserProperty("userType", user.userType)
+    }
+    return analytics
+}
+```
+
+### derivedStateOf
+
+Use `derivedStateOf` to derive state that should only update when its computed result changes, preventing unnecessary recompositions.
+
+```kotlin
+@Composable
+fun MessageList(messages: List<Message>) {
+    Box {
+        val listState = rememberLazyListState()
+
+        LazyColumn(state = listState) {
+            // ...
+        }
+
+        // Show the button if the first visible item is past
+        // the first item. We use a remembered derived state to
+        // minimize unnecessary compositions
+        val showButton by remember {
+            derivedStateOf {
+                listState.firstVisibleItemIndex > 0
+            }
+        }
+
+        AnimatedVisibility(visible = showButton) {
+            ScrollToTopButton()
+        }
+    }
+}
+```
+
+<Note>
+  Only use `derivedStateOf` when the computed result changes less frequently than the underlying state. If the result always changes with the inputs, a plain expression is more efficient.
+</Note>
+
+### snapshotFlow
+
+Convert Compose state into a `Flow` to apply Flow operators such as `distinctUntilChanged` and `filter`.
+
+```kotlin
+val listState = rememberLazyListState()
+
+LazyColumn(state = listState) {
+    // ...
+}
+
+LaunchedEffect(listState) {
+    snapshotFlow { listState.firstVisibleItemIndex }
+        .map { index -> index > 0 }
+        .distinctUntilChanged()
+        .filter { it == true }
+        .collect {
+            MyAnalyticsService.sendScrolledPastFirstItemEvent()
+        }
+}
+```

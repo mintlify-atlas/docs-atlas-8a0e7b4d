@@ -1,122 +1,101 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Android Snippets",
+  "theme": "palm",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#48a84e",
+    "light": "#1c8620",
+    "dark": "#0a0d0b"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/061bd945-ba18-4732-9bd8-ef56c9769fe7.svg",
+  "logo": {
+    "light": "https://media.brand.dev/bbc2f9fc-08fd-438f-b55b-3c1093c9d0b8.png",
+    "dark": "https://media.brand.dev/bbc2f9fc-08fd-438f-b55b-3c1093c9d0b8.png"
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/android/snippets"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/android/snippets"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Overview",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
+              "introduction",
               "quickstart",
-              "development"
+              "contributing"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Project Structure",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
-            ]
-          },
-          {
-            "group": "Writing content",
-            "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
-            ]
-          },
-          {
-            "group": "AI tools",
-            "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "structure/modules",
+              "structure/build-setup"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "Snippets",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Jetpack Compose",
             "pages": [
-              "api-reference/introduction"
+              "compose/overview",
+              "compose/components",
+              "compose/layouts",
+              "compose/animations",
+              "compose/state",
+              "compose/navigation",
+              "compose/adaptive-layouts",
+              "compose/interop"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Android Platform",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "platform/kotlin-coroutines",
+              "platform/datastore",
+              "platform/bluetooth-le",
+              "platform/identity",
+              "platform/background-work",
+              "platform/location"
+            ]
+          },
+          {
+            "group": "Wearables & TV",
+            "pages": [
+              "wearables/wear-os",
+              "wearables/watch-face",
+              "wearables/tv"
+            ]
+          },
+          {
+            "group": "Kotlin Multiplatform & XR",
+            "pages": [
+              "kmp/overview",
+              "xr/overview"
+            ]
+          },
+          {
+            "group": "Billing & Contacts",
+            "pages": [
+              "play-billing/overview",
+              "contacts/overview"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

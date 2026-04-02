@@ -1,0 +1,359 @@
+---
+title: "Watch Face"
+description: "Build watch faces for Wear OS using Watch Face Format XML and distribute them programmatically with Watch Face Push."
+keywords: ["watch face", "wear os", "watch face format", "watch face push", "wff", "complications", "ambient mode"]
+---
+
+This page covers two complementary APIs for building and distributing Wear OS watch faces:
+
+- **Watch Face Format (WFF)** — a declarative XML format for defining watch face layouts, clocks, complications, expressions, and ambient behavior.
+- **Watch Face Push** — an API that lets a companion phone app install, update, and remove watch face packages on a paired watch at runtime.
+
+<Tabs>
+  <Tab title="Watch Face Format">
+
+## Watch Face Format
+
+Watch Face Format (WFF) lets you define a watch face entirely in XML without writing Kotlin or Java. The XML is bundled as a raw resource in your watch app.
+
+### Basic structure
+
+Every WFF file starts with a `<WatchFace>` root element that declares the canvas dimensions, followed by a `<Scene>` containing all visual elements:
+
+```xml
+<WatchFace width="450" height="450">
+    <Scene>
+        <!-- Content to be rendered -->
+    </Scene>
+</WatchFace>
+```
+
+### Analog and digital clocks
+
+Add an `<AnalogClock>` to render rotating clock hands from image resources. Each hand references a drawable and specifies pivot points for correct rotation:
+
+```xml
+<AnalogClock x="0" y="0" width="450" height="450">
+    <HourHand resource="hour" x="220" y="55" width="20" height="190"
+        pivotX="0.5" pivotY="0.9210" />
+    <MinuteHand resource="minute" x="222" y="30" width="16" height="220"
+        pivotX="0.5" pivotY="0.9" />
+    <SecondHand resource="second" x="226" y="20" width="8" height="245"
+        pivotX="0.5" pivotY="0.8571" />
+</AnalogClock>
+```
+
+For digital time, use `<DigitalClock>` with a `<TimeText>` format string:
+
+```xml
+<DigitalClock x="125" y="50" width="200" height="50">
+    <TimeText x="0" y="0" width="200" height="50" format="hh:mm">
+        <Font family="SYNC_TO_DEVICE" size="16" />
+    </TimeText>
+</DigitalClock>
+```
+
+To show a secondary time zone, add a `<Localization>` element inside `<DigitalClock>`:
+
+```xml
+<DigitalClock x="125" y="100" width="200" height="50">
+    <Localization timeZone="Europe/London" />
+    <TimeText x="0" y="0" width="200" height="50" format="hh:mm">
+        <Font family="SYNC_TO_DEVICE" size="16" />
+    </TimeText>
+</DigitalClock>
+```
+
+You can also build a dial from grouped text elements rotated at 30-degree intervals:
+
+```xml
+<!-- Content for the "12" -->
+<Group x="200" y="0" width="50" height="450">
+    <PartText x="0" y="0" width="50" height="50">
+        <Text>
+            <Font family="SYNC_TO_DEVICE" size="16" color="#FF00FF">
+                <![CDATA[12]]>
+            </Font>
+        </Text>
+    </PartText>
+</Group>
+<!-- Content for the "1" -->
+<Group x="200" y="0" width="50" height="450" angle="30">
+    <PartText x="0" y="0" width="50" height="50">
+        <Text>
+            <Font family="SYNC_TO_DEVICE" size="16" color="#FF00FF">
+                <![CDATA[1]]>
+            </Font>
+        </Text>
+    </PartText>
+</Group>
+<!-- etc -->
+```
+
+### Complications
+
+Define a `<ComplicationSlot>` with a `slotId`, the supported data types, and per-type rendering:
+
+```xml
+<ComplicationSlot slotId="1" supportedTypes="SHORT_TEXT SMALL_IMAGE EMPTY"
+    x="100" y="100" width="100" height="100">
+    <BoundingOval x="0"  y="0" width="100" height="100" />
+    <Complication type="SHORT_TEXT">
+        <!-- Complication content for rendering SHORT_TEXT data goes here -->
+    </Complication>
+    <Complication type="SMALL_IMAGE">
+        <!-- Complication content for rendering SMALL_IMAGE data goes here -->
+    </Complication>
+</ComplicationSlot>
+```
+
+Render the text and image values using the `[COMPLICATION.TEXT]` and `[COMPLICATION.SMALL_IMAGE]` data source tokens:
+
+```xml
+<Complication type="SHORT_TEXT">
+    <PartText x="0" y="0" width="100" height="100">
+        <Text>
+            <Font size="32">
+                <Template>
+                    <![CDATA[%s]]><Parameter expression="[COMPLICATION.TEXT]" />
+                </Template>
+            </Font>
+        </Text>
+    </PartText>
+</Complication>
+<Complication type="SMALL_IMAGE">
+    <PartImage x="0" y="0" width="100" height="100">
+        <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+    </PartImage>
+</Complication>
+```
+
+To pre-populate a slot with a system provider (such as step count), add a `<DefaultProviderPolicy>`:
+
+```xml
+<ComplicationSlot slotId="2" supportedTypes="SHORT_TEXT SMALL_IMAGE EMPTY"
+    x="250" y="100" width="100" height="100">
+    <DefaultProviderPolicy
+        defaultSystemProvider="STEP_COUNT"
+        defaultSystemProviderType="SHORT_TEXT" />
+    <!-- ... -->
+</ComplicationSlot>
+```
+
+### Ambient mode
+
+Use `<Variant>` inside a `<Group>` to toggle visibility between interactive and ambient modes. Set `alpha` to `0` to hide in ambient, or to `255` to show only in ambient:
+
+```xml
+<Group name="logo_interactive" x="100" y="100" width="200" height="200">
+    <!-- Hide these elements in ambient mode -->
+    <Variant mode="AMBIENT" target="alpha" value="0" />
+    <!-- Components to show in interactive mode -->
+</Group>
+<Group name="logo_ambient" x="100" y="100" width="200" height="200" alpha="0">
+    <Variant mode="AMBIENT" target="alpha" value="255" />
+    <!-- Components to show in ambient mode -->
+</Group>
+```
+
+### Expressions
+
+WFF expressions evaluate platform data sources and drive conditional rendering. Use `<Condition>`, `<Expressions>`, `<Compare>`, and `<Default>` together:
+
+```xml
+<Condition>
+    <Expressions>
+        <Expression name="is_weekend_cdata">
+            <![CDATA[[DAY_OF_WEEK] == 6 || [DAY_OF_WEEK] == 7]]>
+        </Expression>
+    </Expressions>
+    <Compare expression="is_weekend_cdata">
+        <!-- Weekend content here -->
+    </Compare>
+    <Default>
+        <!-- Weekday content here -->
+    </Default>
+</Condition>
+```
+
+<Tip>
+Prefer expressions that update infrequently. For example, use `[AMPM_STATE] == 1` instead of `[SECONDS_IN_DAY] > 43200` to check whether it is afternoon — the former only changes once per day rather than every second.
+</Tip>
+
+Good:
+
+```xml
+<!-- Good: Minimizes re-evaluation (1 = PM, 0 = AM) -->
+[AMPM_STATE] == 1
+```
+
+Avoid:
+
+```xml
+<!-- BAD: Re-evaluates every second -->
+[SECONDS_IN_DAY] > 43200
+```
+
+### Time-based conditional content
+
+Combine expressions with `<Condition>` to show different content at different times of day:
+
+```xml
+<Condition>
+    <Expressions>
+        <Expression name="is_early_morning">
+            <![CDATA[[HOUR_0_23] >= 6 && [HOUR_0_23] < 8]]>
+        </Expression>
+        <Expression name="is_morning">
+            <![CDATA[[HOUR_0_23] < 12]]>
+        </Expression>
+        <!-- Further expressions -->
+    </Expressions>
+    <Compare expression="is_early_morning">
+        <!-- Early morning content here -->
+    </Compare>
+    <Compare expression="is_morning">
+        <!-- Morning content here -->
+    </Compare>
+    <!-- Further Compare elements -->
+    <!-- The "else" case -->
+    <Default>
+        <!-- content -->
+    </Default>
+</Condition>
+```
+
+  </Tab>
+  <Tab title="Watch Face Push">
+
+## Watch Face Push
+
+Watch Face Push (WFP) lets a companion phone app programmatically install, update, and remove watch face packages on a paired Wear OS device. The watch face is a standard `.apk` built with Watch Face Format; the phone app manages which faces are installed and active.
+
+### Getting the manager
+
+Create a `WatchFacePushManager` instance using the factory:
+
+```kotlin
+val watchFacePushManager = WatchFacePushManagerFactory.createWatchFacePushManager(context)
+```
+
+### Listing installed watch faces
+
+```kotlin
+val response = watchFacePushManager.listWatchFaces()
+val installedList = response.installedWatchFaceDetails
+
+installedList.forEach {
+    Log.i(TAG, "Installed watchface: ${it.packageName}")
+}
+
+val remainingSlots = response.remainingSlotCount
+Log.i(TAG, "Remaining slots: $remainingSlots")
+```
+
+To check whether a specific watch face is already installed:
+
+```kotlin
+suspend fun isInstalled(packageName: String) = watchFacePushManager.listWatchFaces()
+    .installedWatchFaceDetails.any { it.packageName == packageName }
+```
+
+### Adding a watch face
+
+Call `addWatchFace` with the watch face `.apk` as a `ParcelFileDescriptor` and a validation token obtained from the validator tool:
+
+```kotlin
+try {
+    // Supply the validation token along with the watch face package data itself.
+    val slot = watchFacePushManager.addWatchFace(parcelFileDescriptor, token)
+    Log.i(TAG, "${slot.packageName} (${slot.versionCode}) added in slot ${slot.slotId}")
+} catch (e: WatchFacePushManager.AddWatchFaceException) {
+    Log.e(TAG, "Something went wrong installing the watch face", e)
+}
+```
+
+### Updating a watch face
+
+Locate the slot by package name, then call `updateWatchFace` with the new package and its validation token:
+
+```kotlin
+// Replacing the com.example.watchfacepush.green watch face with
+// com.example.watchfacepush.red
+val slotId =
+    watchFacePushManager.listWatchFaces().installedWatchFaceDetails
+        .firstOrNull { it.packageName == "com.example.watchfacepush.green" }?.slotId
+        ?: throw IllegalArgumentException("No green watch face found")
+try {
+    watchFacePushManager.updateWatchFace(slotId, redParcelFileDesc, redValidationToken)
+} catch (e: WatchFacePushManager.UpdateWatchFaceException) {
+    Log.e(TAG, "Something went wrong updating the watch face", e)
+}
+```
+
+### Removing a watch face
+
+```kotlin
+// Remove the com.example.watchfacepush.green watch face.
+val slotId =
+    watchFacePushManager.listWatchFaces().installedWatchFaceDetails
+        .firstOrNull { it.packageName == "com.example.watchfacepush.green" }?.slotId
+        ?: throw IllegalArgumentException("No green watch face found")
+
+try {
+    watchFacePushManager.removeWatchFace(slotId)
+} catch (e: WatchFacePushManager.RemoveWatchFaceException) {
+    Log.e(TAG, "Something went wrong removing the watch face", e)
+}
+```
+
+### Checking whether a pushed face is active
+
+```kotlin
+suspend fun hasActiveWatchFace() = watchFacePushManager.listWatchFaces()
+    .installedWatchFaceDetails
+    .any {
+        watchFacePushManager.isWatchFaceActive(it.packageName)
+    }
+```
+
+### Reading watch face metadata
+
+Each installed watch face can expose metadata key-value pairs. Read them via `getMetaData`:
+
+```kotlin
+val color = watchFaceDetails
+    .getMetaData("com.myapp.watchfacepush.mywatchface.default_color")
+    .invoke()
+Log.i(TAG, "Default color: $color")
+```
+
+### Validator tool
+
+Before you can push a watch face to a device, you must validate the `.apk` to obtain a validation token. The `:watchfacepush:validator` module in the snippets project demonstrates how to call `DwfValidatorFactory`:
+
+```kotlin
+val validator = DwfValidatorFactory.create()
+val result = validator.validate(watchFaceFile, appPackageName)
+
+if (result.failures().isEmpty()) {
+    val token = result.validationToken()
+    println("Validation token: $token")
+
+    // Validation success - continue with the token
+    // ...
+} else {
+    // There were failures, handle them accordingly - validation has failed.
+    result.failures().forEach { failure ->
+        println("FAILURE: ${failure.name()}: ${failure.failureMessage()}")
+        // ...
+    }
+}
+```
+
+<Note>
+The validation token is bound to the specific `.apk` file and must be re-generated whenever you rebuild the watch face package. Pass the same token you received from `result.validationToken()` to `addWatchFace` or `updateWatchFace`.
+</Note>
+
+  </Tab>
+</Tabs>

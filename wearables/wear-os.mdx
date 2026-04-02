@@ -1,0 +1,821 @@
+---
+title: "Wear OS"
+description: "Build Wear OS apps with always-on mode, complications, data layer communication, dynamic expressions, hardware buttons, and Wear OS M3 components."
+keywords: ["wear os", "wearable", "android watch", "complications", "data layer", "always-on", "ambient mode", "m3"]
+---
+
+This page covers key Wear OS development patterns including always-on mode, complications, phone-to-watch data layer communication, dynamic expressions, hardware button handling, and Wear OS M3 UI components.
+
+<Tabs>
+  <Tab title="Always-on mode">
+
+## Always-on mode
+
+Wear OS apps can stay visible on screen when the watch is idle by using the **Ongoing Activity API** and responding to ambient mode transitions. In ambient mode, the display dims and refreshes infrequently — your UI should reflect this by hiding non-essential elements and updating at a lower frequency.
+
+### Ambient lifecycle callbacks
+
+Use `AmbientLifecycleObserver` to receive callbacks when the device enters or exits ambient mode:
+
+```kotlin
+val ambientCallback = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
+    override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
+        // ... Called when moving from interactive mode into ambient mode.
+        // Adjust UI for low-power state: dim colors, hide non-essential elements.
+    }
+
+    override fun onExitAmbient() {
+        // ... Called when leaving ambient mode, back into interactive mode.
+        // Restore full UI.
+    }
+
+    override fun onUpdateAmbient() {
+        // ... Called by the system periodically (typically once per minute)
+        // to allow the app to update its display while in ambient mode.
+    }
+}
+```
+
+Register the observer in your activity's `onCreate` and remove it in `onDestroy`:
+
+```kotlin
+private val ambientObserver = AmbientLifecycleObserver(activity, ambientCallback)
+
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    lifecycle.addObserver(ambientObserver)
+    // ...
+}
+
+override fun onDestroy() {
+    super.onDestroy()
+    lifecycle.removeObserver(ambientObserver)
+    // ...
+}
+```
+
+### Updating elapsed time in ambient mode
+
+When displaying a running timer, update at a lower frequency in ambient mode to save battery:
+
+```kotlin
+@Composable
+fun ElapsedTime(ambientState: AmbientState) {
+    val startTimeMs = rememberSaveable { SystemClock.elapsedRealtime() }
+
+    val elapsedMs by
+    produceState(initialValue = 0L, key1 = startTimeMs) {
+        while (true) {
+            value = SystemClock.elapsedRealtime() - startTimeMs
+            // In ambient mode, update every minute instead of every second
+            val updateInterval = if (ambientState.isAmbient) 60_000L else 1_000L
+            delay(updateInterval - (value % updateInterval))
+        }
+    }
+
+    val totalSeconds = elapsedMs / 1_000L
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+
+    val timeText =
+        if (ambientState.isAmbient) {
+            // Show "mm:--" format in ambient mode
+            "%02d:--".format(minutes)
+        } else {
+            // Show full "mm:ss" format in interactive mode
+            "%02d:%02d".format(minutes, seconds)
+        }
+
+    Text(text = timeText, style = MaterialTheme.typography.numeralMedium)
+}
+```
+
+### Ongoing Activity
+
+The Ongoing Activity API keeps your app visible on the watch face while it runs in the background. You post an `OngoingActivity` alongside a foreground service notification.
+
+<Steps>
+  <Step title="Build the notification">
+    Create a `NotificationCompat.Builder` for your foreground service. Set `setOngoing(true)` and a category that reflects the activity type:
+
+    ```kotlin
+    val notificationBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
+        .setContentTitle("Always On Service")
+        .setContentText("Service is running in background")
+        .setSmallIcon(R.drawable.animated_walk)
+        // Category helps the system prioritize the ongoing activity
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setContentIntent(pendingIntent)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setOngoing(true) // Important!
+    ```
+  </Step>
+  <Step title="Build the OngoingActivity">
+    Attach an animated icon (shown in interactive mode), a static icon (shown in ambient mode), and a touch intent that returns the user to your app:
+
+    ```kotlin
+    val ongoingActivity =
+        OngoingActivity.Builder(applicationContext, NOTIFICATION_ID, notificationBuilder)
+            // Sets the icon that appears on the watch face in active mode.
+            .setAnimatedIcon(R.drawable.animated_walk)
+            // Sets the icon that appears on the watch face in ambient mode.
+            .setStaticIcon(R.drawable.ic_walk)
+            // Sets the tap target to bring the user back to the app.
+            .setTouchIntent(pendingIntent)
+            .build()
+    ```
+  </Step>
+  <Step title="Post the notification">
+    Call `apply()` on the `OngoingActivity` to embed its data into the notification, then start the foreground service:
+
+    ```kotlin
+    // This call modifies notificationBuilder to include the ongoing activity data.
+    ongoingActivity.apply(applicationContext)
+
+    // Post the notification.
+    startForeground(NOTIFICATION_ID, notificationBuilder.build())
+    ```
+  </Step>
+</Steps>
+
+### Dynamic status text
+
+You can display a live stopwatch in the ongoing activity status by using `Status.StopwatchPart`:
+
+```kotlin
+// Define a template with placeholders for the activity type and the timer.
+val statusTemplate = "#type# for #time#"
+
+// Set the start time for a stopwatch.
+// Use SystemClock.elapsedRealtime() for time-based parts.
+val runStartTime = SystemClock.elapsedRealtime()
+
+val ongoingActivityStatus = Status.Builder()
+    // Sets the template string.
+    .addTemplate(statusTemplate)
+    // Fills the #type# placeholder with a static text part.
+    .addPart("type", Status.TextPart("Run"))
+    // Fills the #time# placeholder with a stopwatch part.
+    .addPart("time", Status.StopwatchPart(runStartTime))
+    .build()
+```
+
+Add the status to the `OngoingActivity.Builder`:
+
+```kotlin
+val ongoingActivity =
+    OngoingActivity.Builder(applicationContext, NOTIFICATION_ID, notificationBuilder)
+        // Add the status to the OngoingActivity.
+        .setStatus(ongoingActivityStatus)
+        .build()
+```
+
+### Updating and recovering an ongoing activity
+
+To update status while the service runs:
+
+```kotlin
+ongoingActivity.update(context, newStatus)
+```
+
+If you need to recover a reference to the ongoing activity after a process restart:
+
+```kotlin
+OngoingActivity.recoverOngoingActivity(context)
+    ?.update(context, newStatus)
+```
+
+  </Tab>
+  <Tab title="Complications">
+
+## Complications
+
+A complication is a small data provider slot on a watch face. You create a `SuspendingComplicationDataSourceService` to supply data to any watch face that supports your complication type.
+
+### Basic complication data source
+
+```kotlin
+class MyComplicationDataSourceService : SuspendingComplicationDataSourceService() {
+    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
+        // Retrieve the latest info for inclusion in the data.
+        val text = getLatestData()
+        return shortTextComplicationData(text)
+    }
+
+    override fun getPreviewData(type: ComplicationType): ComplicationData? {
+        return shortTextComplicationData("Event 1")
+    }
+
+    private fun shortTextComplicationData(text: String) =
+        ShortTextComplicationData.Builder(
+            text = PlainComplicationText.Builder(text).build(),
+            contentDescription = PlainComplicationText.Builder(text).build()
+        )
+            // Add further optional details here such as icon, tap action, and title.
+            .build()
+}
+```
+
+### Timeline complications
+
+Use `SuspendingTimelineComplicationDataSourceService` when your data changes at known future times — for example, a calendar event list. Each `TimelineEntry` specifies the validity interval and the data to show during that window:
+
+```kotlin
+class MyTimelineComplicationDataSourceService : SuspendingTimelineComplicationDataSourceService() {
+    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline? {
+        if (request.complicationType != ComplicationType.SHORT_TEXT) {
+            return ComplicationDataTimeline(
+                defaultComplicationData = NoDataComplicationData(),
+                timelineEntries = emptyList()
+            )
+        }
+        // Retrieve list of events from your own datasource / database.
+        val events = getCalendarEvents()
+        return ComplicationDataTimeline(
+            defaultComplicationData = shortTextComplicationData("No event"),
+            timelineEntries = events.map {
+                TimelineEntry(
+                    validity = TimeInterval(it.start, it.end),
+                    complicationData = shortTextComplicationData(it.name)
+                )
+            }
+        )
+    }
+
+    override fun getPreviewData(type: ComplicationType): ComplicationData? {
+        return shortTextComplicationData("Event 1")
+    }
+
+    private fun shortTextComplicationData(text: String) =
+        ShortTextComplicationData.Builder(
+            text = PlainComplicationText.Builder(text).build(),
+            contentDescription = PlainComplicationText.Builder(text).build()
+        ).build()
+}
+```
+
+<Note>
+Declare your `SuspendingComplicationDataSourceService` subclass in `AndroidManifest.xml` with the `android.permission.BIND_COMPLICATION_PROVIDER` permission and an intent filter for `android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST`.
+</Note>
+
+  </Tab>
+  <Tab title="Data layer">
+
+## Data layer
+
+The Wearable Data Layer API lets your phone and watch exchange data, messages, and files. The core clients are `DataClient`, `MessageClient`, and `ChannelClient`.
+
+### Getting the data client
+
+```kotlin
+val dataClient = Wearable.getDataClient(this)
+```
+
+### Checking API availability
+
+Before using a Wearable API client, verify it is available on the device:
+
+```kotlin
+val available = try {
+    GoogleApiAvailability.getInstance()
+        .checkApiAvailability(client)
+        .await()
+    true
+} catch (e: AvailabilityException) {
+    // API is not available in this device.
+    false
+}
+```
+
+### Sending data items
+
+Use `PutDataMapRequest` to write typed key-value data to a path. Both the phone and watch receive a `DataEvent` callback when the item changes:
+
+```kotlin
+private fun increaseCounter(): Task<DataItem> {
+    val putDataReq: PutDataRequest = PutDataMapRequest.create("/count").run {
+        dataMap.putInt(COUNT_KEY, count++)
+        asPutDataRequest()
+    }
+    return Wearable.getDataClient(this)
+        .putDataItem(putDataReq)
+}
+```
+
+For coroutine-based code, use `await()`:
+
+```kotlin
+private suspend fun Context.sendDataAsync(count: Int) {
+    try {
+        val putDataReq: PutDataRequest = PutDataMapRequest.create("/count").run {
+            dataMap.putInt("count_key", count)
+            asPutDataRequest()
+        }
+        val dataItem = Wearable.getDataClient(this).putDataItem(putDataReq).await()
+        handleDataItem(dataItem)
+    } catch (e: Exception) {
+        handleDataItemError(e)
+    } finally {
+        handleTaskComplete()
+    }
+}
+```
+
+### Receiving data changes
+
+Implement `DataClient.OnDataChangedListener` and register it while your activity is visible:
+
+```kotlin
+class MainActivity : Activity(), DataClient.OnDataChangedListener {
+
+    public override fun onResume() {
+        super.onResume()
+        Wearable.getDataClient(this).addListener(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Wearable.getDataClient(this).removeListener(this)
+    }
+
+    override fun onDataChanged(dataEvents: DataEventBuffer) {
+        dataEvents.forEach { event ->
+            if (event.type == DataEvent.TYPE_DELETED) {
+                Log.d(TAG, "DataItem deleted: " + event.dataItem.uri)
+            } else if (event.type == DataEvent.TYPE_CHANGED) {
+                Log.d(TAG, "DataItem changed: " + event.dataItem.uri)
+            }
+        }
+    }
+}
+```
+
+For background listening, extend `WearableListenerService` instead:
+
+```kotlin
+class DataLayerListenerService : WearableListenerService() {
+
+    override fun onDataChanged(dataEvents: DataEventBuffer) {
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "onDataChanged: $dataEvents")
+        }
+
+        // Loop through the events and send a message
+        // to the node that created the data item.
+        dataEvents
+            .map { it.dataItem.uri }
+            .forEach { uri ->
+                // Get the node ID from the host value of the URI.
+                val nodeId: String = uri.host!!
+                // Set the data of the message to be the bytes of the URI.
+                val payload: ByteArray = uri.toString().toByteArray()
+
+                // Send the RPC.
+                Wearable.getMessageClient(this)
+                    .sendMessage(
+                        nodeId,
+                        DATA_ITEM_RECEIVED_PATH,
+                        payload
+                    )
+            }
+    }
+}
+```
+
+### Sending images as assets
+
+Convert a `Bitmap` to an `Asset` and attach it to a `PutDataRequest`:
+
+```kotlin
+private fun createAssetFromBitmap(bitmap: Bitmap): Asset =
+    ByteArrayOutputStream().let { byteStream ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, byteStream)
+        Asset.createFromBytes(byteStream.toByteArray())
+    }
+
+private fun Context.sendImagePutDataMapRequest(): Task<DataItem> {
+    val asset: Asset = createAssetFromBitmap(
+        BitmapFactory.decodeResource(resources, R.drawable.ic_walk)
+    )
+    val request: PutDataRequest = PutDataMapRequest.create("/image").run {
+        dataMap.putAsset("profileImage", asset)
+        asPutDataRequest()
+    }
+    return Wearable.getDataClient(this).putDataItem(request)
+}
+```
+
+On the receiving end, decode the asset back to a `Bitmap`:
+
+```kotlin
+override fun onDataChanged(dataEvents: DataEventBuffer) {
+    dataEvents
+        .filter { it.type == DataEvent.TYPE_CHANGED && it.dataItem.uri.path == "/image" }
+        .forEach { event ->
+            val asset = DataMapItem.fromDataItem(event.dataItem)
+                .dataMap.getAsset("profileImage")
+
+            asset?.let { safeAsset ->
+                lifecycleScope.launch {
+                    val bitmap = loadBitmapFromAsset(safeAsset)
+                    // Do something with the bitmap
+                }
+            }
+        }
+}
+
+private suspend fun loadBitmapFromAsset(asset: Asset): Bitmap? = withContext(Dispatchers.IO) {
+    try {
+        val assetResult = Wearable.getDataClient(this@DataLayerActivity2)
+            .getFdForAsset(asset)
+            .await()
+
+        assetResult?.inputStream?.use { inputStream ->
+            BitmapFactory.decodeStream(inputStream)
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    }
+}
+```
+
+### Transferring files with ChannelClient
+
+For large file transfers, use `ChannelClient` to open a dedicated byte stream channel between nodes:
+
+```kotlin
+suspend fun sendFileToNode(context: Context, nodeId: String, fileUri: Uri) {
+    val channelClient = Wearable.getChannelClient(context)
+    val path = "/my_file_transfer_path"
+
+    // Moving to an IO dispatcher is best practice for file/network operations
+    withContext(Dispatchers.IO) {
+        try {
+            // Suspend until the channel is successfully opened
+            val channel = channelClient.openChannel(nodeId, path).await()
+
+            // Suspend until the file has finished sending
+            channelClient.sendFile(channel, fileUri).await()
+
+            // File transfer completed successfully!
+        } catch (e: Exception) {
+            // Handle failures (e.g., node disconnected, file not found)
+            e.printStackTrace()
+        }
+    }
+}
+```
+
+To receive a file, register a `ChannelCallback` and call `receiveFile` in `onChannelOpened`:
+
+```kotlin
+override fun onChannelOpened(channel: ChannelClient.Channel) {
+    super.onChannelOpened(channel)
+
+    if (channel.path == "/my_file_transfer_path") {
+        val destinationFile = File(context.filesDir, "received_file.ext")
+        val destinationUri = Uri.fromFile(destinationFile)
+
+        coroutineScope.launch(Dispatchers.IO) {
+            try {
+                // await() suspends until the entire file has been transferred
+                channelClient.receiveFile(channel, destinationUri, false).await()
+
+                // The file is now fully saved to destinationFile
+            } catch (e: Exception) {
+                // Handle transfer failure (e.g., node disconnected midway)
+                e.printStackTrace()
+            }
+        }
+    }
+}
+```
+
+<Tip>
+You can also share authentication tokens between phone and watch using the Data Layer. Write the token to `/auth` on the phone and read it in a `WearableListenerService` on the watch. See `AuthDataListenerService` in the snippets for a complete example.
+</Tip>
+
+  </Tab>
+  <Tab title="Dynamic expressions">
+
+## Dynamic expressions
+
+Dynamic expressions let tiles and other surfaces bind to platform data sources that update automatically — without requiring your app to push new values.
+
+### Platform data sources
+
+Use `PlatformHealthSources` and `DynamicInstant` to bind to live sensor data:
+
+```kotlin
+val systemTime = DynamicInstant.platformTimeWithSecondsPrecision()
+val steps: DynamicInt32 = PlatformHealthSources.dailySteps()
+```
+
+### Arithmetic expressions
+
+Build computed values from dynamic sources using arithmetic operators:
+
+```kotlin
+val dynamicAdditionResult = DynamicInt32.constant(1).plus(2)
+```
+
+### Animated expressions
+
+Add `.animate()` to smoothly transition between values:
+
+```kotlin
+val animatedAdditionResult = DynamicInt32.constant(1).plus(2).animate()
+```
+
+<Note>
+Dynamic expressions run inside the Protolayout rendering pipeline. You use them when building Tiles, not standard Compose UIs. Bind a `DynamicInt32` or `DynamicFloat` to a layout element's property using the protolayout builder APIs.
+</Note>
+
+  </Tab>
+  <Tab title="Hardware buttons">
+
+## Hardware buttons
+
+Wear OS devices can have one or more physical stem buttons in addition to the touchscreen. Use `onKeyDown` to respond to button presses in your activity:
+
+```kotlin
+override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+    return if (event?.repeatCount == 0) {
+        when (keyCode) {
+            KeyEvent.KEYCODE_STEM_1 -> {
+                Log.d(TAG, "KEYCODE_STEM_1 pressed")
+                true
+            }
+            KeyEvent.KEYCODE_STEM_2 -> {
+                Log.d(TAG, "KEYCODE_STEM_2 pressed")
+                true
+            }
+            else -> {
+                super.onKeyDown(keyCode, event)
+            }
+        }
+    } else {
+        super.onKeyDown(keyCode, event)
+    }
+}
+```
+
+### Querying available buttons
+
+Not every device has the same number of stem buttons. Use `WearableButtons` to check availability before assigning actions:
+
+```kotlin
+val count = WearableButtons.getButtonCount(context)
+
+if (count > 1) {
+    Log.d(TAG, "More than one button available")
+}
+
+val buttonInfo = WearableButtons.getButtonInfo(
+    activity,
+    KeyEvent.KEYCODE_STEM_1
+)
+
+if (buttonInfo == null) {
+    // KEYCODE_STEM_1 is unavailable
+    Log.d(TAG, "KEYCODE_STEM_1 not available")
+} else {
+    // KEYCODE_STEM_1 is present on the device
+    Log.d(TAG, "KEYCODE_STEM_1 is present on the device")
+}
+```
+
+<Tip>
+Always check `event?.repeatCount == 0` to avoid handling long-press repeats as multiple single presses.
+</Tip>
+
+  </Tab>
+  <Tab title="Wear OS M3">
+
+## Wear OS M3 components
+
+Wear OS M3 is the Material Design 3 component library for Wear. It provides `MaterialTheme`, buttons, lists, navigation, rotary input support, and more.
+
+### MaterialTheme
+
+Apply `MaterialTheme` at the root of your composition to supply color, typography, shape, and motion tokens to all child composables:
+
+```kotlin
+MaterialTheme(
+    colorScheme = ColorScheme(),
+    typography = Typography(),
+    shapes = Shapes(),
+    motionScheme = MotionScheme.standard(),
+    content = { /*content here*/ }
+)
+```
+
+### Buttons
+
+Wear OS M3 provides several button variants:
+
+```kotlin
+// M3 Buttons
+Button(onClick = { }) {}
+CompactButton(onClick = { }) {}
+IconButton(onClick = { }) {}
+TextButton(onClick = { }) {}
+```
+
+Use `EdgeButton` as a large action anchored to the bottom of a scrollable screen:
+
+```kotlin
+val state = rememberTransformingLazyColumnState()
+ScreenScaffold(
+    scrollState = state,
+    contentPadding = rememberResponsiveColumnPadding(
+        first = ColumnItemType.ListHeader
+    ),
+    edgeButton = {
+        EdgeButton(
+            onClick = { }
+        ) {
+            Text(stringResource(R.string.show))
+        }
+    }
+) { contentPadding ->
+    TransformingLazyColumn(state = state, contentPadding = contentPadding) {
+        // additional code here
+    }
+}
+```
+
+### Lists with TransformingLazyColumn
+
+`TransformingLazyColumn` applies the standard Wear scroll-transformation effect (items scale down and fade as they approach the top/bottom edges):
+
+```kotlin
+val columnState = rememberTransformingLazyColumnState()
+val transformationSpec = rememberTransformationSpec()
+ScreenScaffold(
+    scrollState = columnState
+) { contentPadding ->
+    TransformingLazyColumn(
+        state = columnState,
+        contentPadding = contentPadding
+    ) {
+        item {
+            ListHeader(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .transformedHeight(this, transformationSpec)
+                    .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding),
+                transformation = SurfaceTransformation(transformationSpec)
+            ) {
+                Text(text = "Header")
+            }
+        }
+        item {
+            Button(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .transformedHeight(this, transformationSpec)
+                    .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                transformation = SurfaceTransformation(transformationSpec),
+                onClick = { /* ... */ },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Build,
+                        contentDescription = "build",
+                    )
+                },
+            ) {
+                Text(text = "Build", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+```
+
+Enable snap-to-item fling by providing a `snapFlingBehavior`:
+
+```kotlin
+TransformingLazyColumn(
+    state = columnState,
+    flingBehavior = TransformingLazyColumnDefaults.snapFlingBehavior(columnState)
+) {
+    // ...
+}
+```
+
+### Navigation with SwipeDismissableNavHost
+
+Wear OS navigation uses swipe-to-dismiss as the back gesture. Wrap your destinations in `SwipeDismissableNavHost`:
+
+```kotlin
+AppScaffold {
+    val navController = rememberSwipeDismissableNavController()
+    SwipeDismissableNavHost(
+        navController = navController,
+        startDestination = "message_list"
+    ) {
+        composable("message_list") {
+            MessageList(onMessageClick = { id ->
+                navController.navigate("message_detail/$id")
+            })
+        }
+        composable("message_detail/{id}") {
+            MessageDetail(id = it.arguments?.getString("id")!!)
+        }
+    }
+}
+```
+
+### Rotary input
+
+Wear OS devices have a rotating crown or bezel. Use `onRotaryScrollEvent` to scroll lists or drive custom controls like pickers:
+
+```kotlin
+// Scroll a list with the rotary crown
+TransformingLazyColumn(
+    modifier = Modifier
+        .fillMaxSize()
+        .onRotaryScrollEvent {
+            volumeViewModel.onVolumeChangeByScroll(it.verticalScrollPixels)
+            true
+        }
+        .focusRequester(focusRequester)
+        .focusable(),
+) {
+    item {
+        Text("Volume: $volumeState")
+    }
+}
+```
+
+For a time picker, route rotary events to individual `Picker` columns:
+
+```kotlin
+Picker(
+    readOnly = selectedColumn != 0,
+    modifier = Modifier
+        .size(64.dp, 100.dp)
+        .onRotaryScrollEvent {
+            coroutineScope.launch {
+                hourState.scrollBy(it.verticalScrollPixels)
+            }
+            true
+        }
+        .focusRequester(hoursFocusRequester)
+        .focusable(),
+    onSelected = { selectedColumn = 0 },
+    state = hourState,
+    contentDescription = { hourContentDescription },
+    option = { hour: Int -> Option(0, "%2d".format(hour + 1)) }
+)
+```
+
+Add a `ScrollIndicator` to show position within the list:
+
+```kotlin
+val listState = rememberTransformingLazyColumnState()
+ScreenScaffold(
+    scrollState = listState,
+    scrollIndicator = {
+        ScrollIndicator(state = listState)
+    }
+) {
+    // ...
+}
+```
+
+### Responsive layout breakpoints
+
+Use a screen width breakpoint to show additional content on larger round watches:
+
+```kotlin
+const val LARGE_DISPLAY_BREAKPOINT = 225
+
+@Composable
+fun isLargeDisplay() =
+    LocalConfiguration.current.screenWidthDp >= LARGE_DISPLAY_BREAKPOINT
+
+// ... use in your Composables:
+if (isLargeDisplay()) {
+    // Show additional content.
+} else {
+    // Show content only for smaller displays.
+}
+```
+
+### Preview annotations
+
+Use `@WearPreviewDevices` and `@WearPreviewFontScales` together to preview your composables across device shapes and font sizes:
+
+```kotlin
+@WearPreviewDevices
+@WearPreviewFontScales
+@Composable
+fun ComposeListPreview() {
+    ComposeList()
+}
+```
+
+  </Tab>
+</Tabs>

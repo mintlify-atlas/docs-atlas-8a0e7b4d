@@ -1,0 +1,320 @@
+---
+title: "Identity & Credential Manager"
+description: "Authenticate users with passkeys, Sign in with Google, and password credentials using the Credential Manager API."
+keywords: ["Credential Manager", "passkeys", "Sign in with Google", "password", "authentication", "identity"]
+---
+
+The Credential Manager API provides a unified sign-in flow that supports passkeys, Sign in with Google, and saved passwords through a single API surface. It replaces the older Smart Lock for Passwords and FIDO2 APIs.
+
+## Initialize Credential Manager
+
+Create a `CredentialManager` instance using your app or activity context:
+
+```kotlin
+// Use your app or activity context to instantiate a client instance of
+// CredentialManager.
+private val credentialManager = CredentialManager.create(context)
+```
+
+## Passkeys
+
+### Create a passkey
+
+Build a `CreatePublicKeyCredentialRequest` from a WebAuthn JSON string and call `createCredential`. Use an activity-based context to ensure the system UI launches correctly:
+
+```kotlin
+suspend fun createPasskey(requestJson: String, preferImmediatelyAvailableCredentials: Boolean) {
+    var isConditional: Boolean = false
+    val createPublicKeyCredentialRequest = CreatePublicKeyCredentialRequest(
+        // Contains the request in JSON format.
+        requestJson = requestJson,
+        // Defines whether you prefer to use only locally-available
+        // credentials or hybrid credentials.
+        preferImmediatelyAvailableCredentials = preferImmediatelyAvailableCredentials,
+        // Automatically create a passkey if the user does not have one.
+        isConditional = isConditional
+    )
+
+    coroutineScope {
+        try {
+            val result = credentialManager.createCredential(
+                // Use an activity-based context to avoid undefined system
+                // UI launching behavior
+                context = activityContext,
+                request = createPublicKeyCredentialRequest,
+            )
+            // Handle passkey creation result
+        } catch (e: CreateCredentialException) {
+            handleFailure(e)
+        }
+    }
+}
+```
+
+### Handle creation errors
+
+Different exception types indicate different failure scenarios. Handle each explicitly:
+
+```kotlin
+fun handleFailure(e: CreateCredentialException) {
+    when (e) {
+        is CreatePublicKeyCredentialDomException -> {
+            // Handle the passkey DOM errors thrown according to the WebAuthn spec.
+        }
+        is CreateCredentialCancellationException -> {
+            // The user intentionally canceled the operation and chose not
+            // to register the credential.
+        }
+        is CreateCredentialInterruptedException -> {
+            // Retry-able error. Consider retrying the call.
+        }
+        is CreateCredentialProviderConfigurationException -> {
+            // Your app is missing the provider configuration dependency.
+            // Most likely, you're missing the "credentials-play-services-auth" module.
+        }
+        is CreateCredentialCustomException -> {
+            // You have encountered an error from a 3rd-party SDK.
+        }
+        else -> Log.w(TAG, "Unexpected exception type ${e::class.java.name}")
+    }
+}
+```
+
+### Retrieve a passkey
+
+Construct a `GetPublicKeyCredentialOption` from your server's challenge JSON and pass it in a `GetCredentialRequest`:
+
+```kotlin
+// Get passkeys from the credential provider on the user's device.
+val getPublicKeyCredentialOption = GetPublicKeyCredentialOption(
+    requestJson = requestJson
+)
+```
+
+## Sign in with Google
+
+<Tabs>
+  <Tab title="Google ID option (recommended)">
+    Use `GetGoogleIdOption` to show a streamlined sign-in UI. Set `filterByAuthorizedAccounts(true)` to show only accounts that have previously signed in to your app.
+
+    ### Build the request option
+
+    ```kotlin
+    val googleIdOption: GetGoogleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(true)
+        .setServerClientId(WEB_CLIENT_ID)
+        .setAutoSelectEnabled(true)
+        .setNonce(generateSecureRandomNonce())
+        .build()
+    ```
+
+    If no previously authorized accounts are found, fall back with `setFilterByAuthorizedAccounts(false)`:
+
+    ```kotlin
+    val googleIdOption: GetGoogleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(WEB_CLIENT_ID)
+        .setNonce(generateSecureRandomNonce())
+        .build()
+    ```
+
+    ### Launch the sign-in flow
+
+    ```kotlin
+    val request: GetCredentialRequest = GetCredentialRequest.Builder()
+        .addCredentialOption(googleIdOption)
+        .build()
+
+    coroutineScope {
+        try {
+            val result = credentialManager.getCredential(
+                request = request,
+                context = activityContext,
+            )
+            handleSignIn(result)
+        } catch (e: GetCredentialException) {
+            // Handle failures
+        }
+    }
+    ```
+
+    ### Handle the result
+
+    ```kotlin
+    fun handleSignIn(result: GetCredentialResponse) {
+        val credential = result.credential
+
+        when (credential) {
+            is PublicKeyCredential -> {
+                // Share responseJson to your server to validate and authenticate
+                responseJson = credential.authenticationResponseJson
+            }
+            is PasswordCredential -> {
+                val username = credential.id
+                val password = credential.password
+            }
+            is CustomCredential -> {
+                if (credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    try {
+                        val googleIdTokenCredential = GoogleIdTokenCredential
+                            .createFrom(credential.data)
+                        // Pass googleIdTokenCredential.getIdToken() to your backend server
+                        // for validation
+                    } catch (e: GoogleIdTokenParsingException) {
+                        Log.e(TAG, "Received an invalid google id token response", e)
+                    }
+                } else {
+                    Log.e(TAG, "Unexpected type of credential")
+                }
+            }
+            else -> {
+                Log.e(TAG, "Unexpected type of credential")
+            }
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Sign In with Google button">
+    Use `GetSignInWithGoogleOption` if you want a traditional "Sign in with Google" button flow rather than the bottom-sheet credential picker.
+
+    ```kotlin
+    val signInWithGoogleOption: GetSignInWithGoogleOption = GetSignInWithGoogleOption.Builder(
+        serverClientId = WEB_CLIENT_ID
+    ).setNonce(generateSecureRandomNonce())
+        .build()
+    ```
+
+    Handle the result by checking for a `GoogleIdTokenCredential`:
+
+    ```kotlin
+    fun handleSign(result: GetCredentialResponse) {
+        val credential = result.credential
+
+        when (credential) {
+            is CustomCredential -> {
+                if (credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    try {
+                        val googleIdTokenCredential = GoogleIdTokenCredential
+                            .createFrom(credential.data)
+                        // Use the ID token for server-side validation
+                    } catch (e: GoogleIdTokenParsingException) {
+                        Log.e(TAG, "Received an invalid google id token response", e)
+                    }
+                } else {
+                    Log.e(TAG, "Unexpected type of credential")
+                }
+            }
+            else -> {
+                Log.e(TAG, "Unexpected type of credential")
+            }
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Password credentials
+
+### Save a password
+
+Call `createCredential` with a `CreatePasswordRequest` to store a username/password pair in the user's credential provider:
+
+```kotlin
+suspend fun registerPassword(username: String, password: String) {
+    val createPasswordRequest =
+        CreatePasswordRequest(id = username, password = password)
+
+    coroutineScope {
+        try {
+            val result =
+                credentialManager.createCredential(
+                    // Use an activity based context to avoid undefined
+                    // system UI launching behavior.
+                    activityContext,
+                    createPasswordRequest
+                )
+            // Handle register password result
+        } catch (e: CreateCredentialException) {
+            handleFailure(e)
+        }
+    }
+}
+```
+
+### Retrieve passwords alongside passkeys
+
+Include both `GetPasswordOption` and `GetPublicKeyCredentialOption` in a single `GetCredentialRequest` to let the user choose from all available credentials:
+
+```kotlin
+// Get password logins from the credential provider on the user's device.
+val getPasswordOption = GetPasswordOption()
+
+// Get passkeys from the credential provider on the user's device.
+val getPublicKeyCredentialOption = GetPublicKeyCredentialOption(
+    requestJson = requestJson
+)
+
+val credentialRequest = GetCredentialRequest(
+    // Include all the sign-in options that your app supports.
+    listOf(getPasswordOption, getPublicKeyCredentialOption),
+    // Defines whether you prefer to use only immediately available
+    // credentials or hybrid credentials.
+    preferImmediatelyAvailableCredentials = preferImmediatelyAvailableCredentials
+)
+```
+
+Then get the credential and dispatch on type:
+
+```kotlin
+coroutineScope {
+    try {
+        result = credentialManager.getCredential(
+            // Use an activity-based context to avoid undefined system UI
+            // launching behavior.
+            context = activityContext,
+            request = credentialRequest
+        )
+        handleSignIn(result)
+    } catch (e: GetCredentialException) {
+        // Handle failure
+    }
+}
+```
+
+```kotlin
+fun handleSignIn(result: GetCredentialResponse) {
+    val credential = result.credential
+
+    when (credential) {
+        is PublicKeyCredential -> {
+            val responseJson = credential.authenticationResponseJson
+            // Share responseJson on your server to validate and authenticate
+        }
+
+        is PasswordCredential -> {
+            val username = credential.id
+            val password = credential.password
+            // Use id and password to send to your server to validate and authenticate
+        }
+
+        is CustomCredential -> {
+            // Parse external sign-in library credentials here
+        }
+        else -> {
+            Log.e(TAG, "Unexpected type of credential")
+        }
+    }
+}
+```
+
+## Generate a secure nonce
+
+Always pass a nonce when using Google sign-in options to prevent replay attacks:
+
+```kotlin
+fun generateSecureRandomNonce(byteLength: Int = 32): String {
+    val randomBytes = ByteArray(byteLength)
+    SecureRandom().nextBytes(randomBytes)
+    return Base64.encodeToString(randomBytes, Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING)
+}
+```
